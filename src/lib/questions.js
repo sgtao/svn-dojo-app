@@ -1,8 +1,9 @@
 /* 出題の処理。画面を持たないので、テストから直接呼べる */
 import { V_BANK } from "../data/words.js";
+import { rnd } from "./random.js";
 
 /* ---------- 共通ユーティリティ ---------- */
-export const rnd = (n) => Math.floor(Math.random() * n);
+export { rnd };
 const pick = (arr) => arr[rnd(arr.length)];
 export const shuffle = (arr) => {
   const a = [...arr];
