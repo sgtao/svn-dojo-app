@@ -154,6 +154,9 @@ function Question({ q, mark, onAnswer }) {
         padding: "22px 18px", marginBottom: 16, minHeight: 150,
         boxShadow: "2px 2px 0 rgba(28,43,69,.12)",
       }}>
+        {q.kind === "D" && (
+          <p style={{ margin: "0 0 10px", fontSize: 13, color: SUB }}>数字のつじつまは合っている？</p>
+        )}
         <p style={{ margin: 0, fontSize: q.kind === "D" ? 19 : 15, fontWeight: 600, lineHeight: 1.7 }}>{q.text}</p>
 
         {q.kind === "C" && <Sheets rows={q.rows} />}
@@ -352,7 +355,7 @@ export default function App() {
 
   const points = pointsOf(mode, score, answered);
   const tally =
-    mode === "D" ? `正答 ${score} − 誤答 ${answered - score}（点は下が 0）` : null;
+    mode === "D" ? `正答 ${score} − 誤答 ${answered - score}（点は 0 より下になりません）` : null;
 
   const finishDrill = async () => {
     clearTimeout(nextRef.current);

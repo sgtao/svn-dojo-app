@@ -13,12 +13,13 @@ const comma = (d) => d.replace(/\B(?=(\d{3})+$)/g, ",");
 const pad = (n) => String(n).padStart(2, "0");
 
 /* 数字の並びを 1 か所だけ変える。作れなければ null */
-function change(d, hard) {
+function change(d, hard, keep = -1) {
   // 9 問目からは、先頭を除く中ほどを変える
   const from = hard ? 1 : 0;
   const i = from + rnd(d.length - from);
   if (rnd(2)) return d.slice(0, i) + ((Number(d[i]) + 1 + rnd(9)) % 10) + d.slice(i + 1);
-  if (i + 1 >= d.length || d[i] === d[i + 1]) return null;
+  // keep の位置は、その右隣と入れ替えない
+  if (i === keep || i + 1 >= d.length || d[i] === d[i + 1]) return null;
   return d.slice(0, i) + d[i + 1] + d[i] + d.slice(i + 2);
 }
 
@@ -47,7 +48,8 @@ const FIELDS = {
       return pad(d.getMonth() + 1) + pad(d.getDate());
     },
     alter: (d, hard) => {
-      const next = change(d, hard);
+      // 月の 2 桁目と日の 1 桁目は入れ替えない（2 か所が変わって見える）
+      const next = change(d, hard, 1);
       if (!next) return null;
       const m = Number(next.slice(0, 2));
       const day = Number(next.slice(2));

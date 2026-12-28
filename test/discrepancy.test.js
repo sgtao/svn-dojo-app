@@ -50,7 +50,7 @@ function judge(type, text) {
   }
   if (type === "桁") {
     const unit = all(text, /([\d,]+)万円/g)[0];
-    const [count] = all(text, /([\d,]+)(?:人|件|台)(?!あたり)/g);
+    const [count] = all(text, /([\d,]+)(?:人|件|台|拠点)(?!あたり)/g);
     const claim = money(text.match(/((?:[\d,]+億)?(?:[\d,]+万)?円)[^円]*$/)[1]);
     return unit * count * 12 === claim;
   }
@@ -174,5 +174,23 @@ test("条件3：点は正答−誤答（下は0）。読まずに押すと60問�
       total += pointsOf("D", ok, 60);
     }
     assert.ok(total / 2000 <= 4, `平均 ${total / 2000}`);
+  }
+});
+
+/* ---------- 審査の指摘から足した検査 ---------- */
+test("桁：件数と主張だけを見て単価を読まなくても、55%を超えて当たらない", () => {
+  const rows = Array.from({ length: N }, (_, i) => genD(i % 16, "桁"));
+  const count = (t) => t.match(/([\d,]+)(?:人|件|台|拠点)(?!あたり)/)[1];
+  const claim = (t) => t.match(/((?:[\d,]+億)?(?:[\d,]+万)?円)[^円]*$/)[1];
+  const r = solve(rows, (t) => `${count(t)}/${claim(t)}`);
+  assert.ok(r <= 0.55, `件数と主張だけで ${(r * 100).toFixed(1)}%`);
+});
+
+test("中身が仕事としておかしい高い不良率や、割れる言い方を出さない", () => {
+  for (let i = 0; i < 20_000; i++) {
+    const q = genD(i % 16);
+    assert.ok(!/不良|返品|不具合|続けば/.test(q.text), q.text);
+    if (q.text.includes("内訳")) assert.ok(q.text.includes("3択"), `残りがありうる内訳：${q.text}`);
+    assert.ok(!/に。比べて/.test(q.text), q.text);
   }
 });

@@ -115,3 +115,11 @@ test("9問目からは、桁の抜けや増えがなく、違いが中ほどに�
     assert.ok(at > 0, `先頭が違う：${a} ${b}`);
   }
 });
+
+test("日付の違いは、月か日の片方だけ", () => {
+  for (const q of rows.flat()) {
+    if (q.answer !== 0) continue;
+    const [, a, b] = q.rows[0];
+    assert.ok(a.slice(5, 7) === b.slice(5, 7) || a.slice(8) === b.slice(8), `${a} → ${b}`);
+  }
+});
