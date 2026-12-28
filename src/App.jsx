@@ -3,10 +3,14 @@ import { loadData, saveData } from "./storage.js";
 import { genN, genV, genS, makeVQueue, makeReview, norm } from "./lib/questions.js";
 import { dayKey, streakOf, last14Of } from "./lib/history.js";
 import { recordMiss, recordReview, dueToday } from "./lib/review.js";
+import { genD } from "./lib/discrepancy.js";
+import { genC } from "./lib/match.js";
+import { pointsOf } from "./lib/score.js";
 
 /* ============================================================
    SVN 適性ドリル道場
-   検査S（空間判断）・V（言語）・N（数理）を毎日60秒ずつ鍛える
+   検査S（空間判断）・V（言語）・N（数理）・D（数字の違和感）・C（照合）を
+   毎日60秒ずつ鍛える
    デザイン: 答案用紙×赤ペン採点
    tokens: paper #FAFAF9 / rule #DCE3EE / ink #1C2B45 /
            sub #5A6B85 / 朱 #C73E2E
@@ -84,6 +88,31 @@ function BlocksSVG({ heights, size = 190 }) {
 }
 
 
+/* 照合の原本と写し。mark を渡すと、違う欄に色を付ける */
+function Sheets({ rows, mark = -1 }) {
+  const cell = { padding: "6px 4px", borderTop: `1px solid ${RULE}`, textAlign: "right", whiteSpace: "nowrap" };
+  return (
+    <table className="mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 15, marginTop: 10 }}>
+      <thead>
+        <tr style={{ color: SUB, fontSize: 12 }}>
+          <th />
+          <th style={{ textAlign: "right", padding: "0 4px", fontWeight: 600 }}>原本</th>
+          <th style={{ textAlign: "right", padding: "0 4px", fontWeight: 600 }}>写し</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([name, a, b], i) => (
+          <tr key={name} style={{ color: i === mark ? RED : INK, fontWeight: i === mark ? 700 : 400 }}>
+            <th style={{ ...cell, textAlign: "left", fontSize: 12 }}>{name}</th>
+            <td style={cell}>{a}</td>
+            <td style={cell}>{b}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /* ============================================================
    採点マーク（◯／✕）と点数スタンプ
    ============================================================ */
@@ -125,7 +154,9 @@ function Question({ q, mark, onAnswer }) {
         padding: "22px 18px", marginBottom: 16, minHeight: 150,
         boxShadow: "2px 2px 0 rgba(28,43,69,.12)",
       }}>
-        <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{q.text}</p>
+        <p style={{ margin: 0, fontSize: q.kind === "D" ? 19 : 15, fontWeight: 600, lineHeight: 1.7 }}>{q.text}</p>
+
+        {q.kind === "C" && <Sheets rows={q.rows} />}
 
         {q.kind === "N" && (
           <p className="mono" style={{ fontSize: 40, fontWeight: 700, textAlign: "center", margin: "22px 0 6px" }}>
@@ -204,6 +235,7 @@ function MissList({ misses }) {
             <div style={{ fontWeight: 600 }}>{q.text}</div>
             {q.sub === "rotate" && <PolySVG cells={q.target} size={80} />}
             {q.sub === "blocks" && <BlocksSVG heights={q.heights} />}
+            {q.kind === "C" && <Sheets rows={q.rows} mark={q.answer} />}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 18, marginTop: 6, alignItems: "center" }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: SUB }}>
                 選んだ答え {answer(q, chosen)}
@@ -212,6 +244,7 @@ function MissList({ misses }) {
                 正解 {answer(q, q.answer)}
               </span>
             </div>
+            {q.kind === "D" && <div style={{ marginTop: 6, fontSize: 13, color: SUB }}>{q.note}</div>}
           </li>
         ))}
       </ol>
@@ -232,9 +265,11 @@ const plainButton = {
    メインコンポーネント
    ============================================================ */
 const MODES = {
-  S: { label: "空間判断", desc: "図形の回転・積み木", gen: null },
-  V: { label: "言語", desc: "類義語・反対語", gen: null },
-  N: { label: "数理", desc: "四則演算スピード", gen: null },
+  S: { label: "空間判断", desc: "図形の回転・積み木" },
+  V: { label: "言語", desc: "類義語・反対語" },
+  N: { label: "数理", desc: "四則演算スピード" },
+  D: { label: "数字の違和感", desc: "数字は合っている？おかしい？" },
+  C: { label: "照合", desc: "原本と写しの違いを探す" },
 };
 
 export default function App() {
@@ -280,7 +315,9 @@ export default function App() {
   const nextQuestion = useCallback((m, idx) => {
     if (m === "N") setQ(genN(idx));
     else if (m === "V") setQ(genV(vQueue.current));
-    else setQ(genS());
+    else if (m === "S") setQ(genS());
+    else if (m === "D") setQ(genD(idx));
+    else setQ(genC(idx));
   }, []);
 
   const startDrill = (m) => {
@@ -313,6 +350,10 @@ export default function App() {
     return () => clearInterval(timerRef.current);
   }, [screen, mode]);
 
+  const points = pointsOf(mode, score, answered);
+  const tally =
+    mode === "D" ? `正答 ${score} − 誤答 ${answered - score}（点は下が 0）` : null;
+
   const finishDrill = async () => {
     clearTimeout(nextRef.current);
     setMark(null);
@@ -320,8 +361,8 @@ export default function App() {
     const d = await loadData();
     if (!d.history[day]) d.history[day] = {};
     const prev = d.history[day][mode] || 0;
-    const best = Math.max(prev, score);
-    setIsNewBest(score > prev && prev > 0 ? true : prev === 0);
+    const best = Math.max(prev, points);
+    setIsNewBest(points > prev && prev > 0 ? true : prev === 0);
     d.history[day][mode] = best;
     await saveData(d);
     setData({ ...d });
@@ -405,6 +446,8 @@ export default function App() {
   return (
     <div style={{
       minHeight: "100vh",
+      // 連続日数と点のはんこは大きい所から縮むので、出る瞬間の横はみ出しを切る
+      overflowX: "clip",
       background: `repeating-linear-gradient(${PAPER}, ${PAPER} 31px, ${RULE} 31px, ${RULE} 32px)`,
       color: INK,
       fontFamily: '"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic","Noto Sans JP",sans-serif',
@@ -461,9 +504,10 @@ export default function App() {
 
             <p style={{ fontSize: 13, color: SUB, margin: "0 0 16px", lineHeight: 1.7 }}>
               各60秒。正答数がそのまま得点になります。<br />
+              数字の違和感だけは、正答数から誤答数を引きます。<br />
               今日の記録：
               <span className="mono" style={{ marginLeft: 6 }}>
-                S {todayRec.S ?? "–"} ／ V {todayRec.V ?? "–"} ／ N {todayRec.N ?? "–"}
+                {Object.keys(MODES).map((k) => `${k} ${todayRec[k] ?? "–"}`).join(" ／ ")}
               </span>
             </p>
 
@@ -498,7 +542,7 @@ export default function App() {
               <h2 style={{ fontSize: 12, letterSpacing: "0.18em", color: SUB, fontWeight: 600 }}>
                 直近14日の得点推移
               </h2>
-              {["S", "V", "N"].map((k) => {
+              {Object.keys(MODES).map((k) => {
                 const vals = last14.map((d) => d.rec[k] ?? null);
                 const max = Math.max(10, ...vals.filter((v) => v !== null));
                 return (
@@ -552,7 +596,11 @@ export default function App() {
             <Question q={q} mark={mark} onAnswer={onAnswer} />
 
             <div style={{ textAlign: "right", marginTop: 14, fontSize: 13, color: SUB }}>
-              正答 <span className="mono" style={{ fontSize: 18, color: INK }}>{score}</span> ／ {answered}
+              {tally ?? (
+                <>
+                  正答 <span className="mono" style={{ fontSize: 18, color: INK }}>{score}</span> ／ {answered}
+                </>
+              )}
             </div>
           </main>
         )}
@@ -569,7 +617,7 @@ export default function App() {
               color: RED, transform: "rotate(-8deg)",
               background: "rgba(255,255,255,.75)",
             }}>
-              <span className="mono" style={{ fontSize: 62, fontWeight: 700, lineHeight: 1 }}>{score}</span>
+              <span className="mono" style={{ fontSize: 62, fontWeight: 700, lineHeight: 1 }}>{points}</span>
               <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.2em", marginTop: 4 }}>点</span>
             </div>
             <p style={{ fontSize: 14, margin: "6px 0 2px" }}>
@@ -580,7 +628,8 @@ export default function App() {
                 </span>
               )}
             </p>
-            {isNewBest && score > 0 && (
+            {tally && <p style={{ fontSize: 13, color: SUB, margin: "4px 0 0" }}>{tally}</p>}
+            {isNewBest && points > 0 && (
               <p style={{ color: RED, fontWeight: 700, fontSize: 14, margin: "4px 0 0" }}>本日の自己ベスト更新</p>
             )}
             <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 26 }}>
