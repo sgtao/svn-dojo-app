@@ -69,3 +69,10 @@ test("解き直しは同じ型。図形と計算は別の問題にする", () =>
   assert.equal(seen.size, 4 + V_BANK.length + 7 + 1, "出ていない型がある");
   assert.equal(makeReview({ type: "V:ない語" }), null);
 });
+
+test("出せない型がたまっても、後ろの型が出る", () => {
+  let r;
+  for (let i = 0; i < 5; i++) r = miss(r, `V:ない語${i}`, "2026-12-01");
+  r = miss(r, "N:+", "2026-12-02");
+  assert.deepEqual(dueToday(r, "2026-12-20", (i) => i.type === "N:+").map((i) => i.type), ["N:+"]);
+});

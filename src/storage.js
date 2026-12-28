@@ -44,12 +44,15 @@ export async function loadData() {
     // 下で残す
   }
   const readable = isObj(data) && isObj(data.history);
-  if (readable && (data.reviews === undefined || validReviews(data.reviews))) return data;
+  const days = readable ? Object.entries(data.history) : [];
+  const goodDays = days.filter(([, rec]) => isObj(rec));
+  const goodReviews = data?.reviews === undefined || validReviews(data.reviews);
+  if (readable && goodReviews && goodDays.length === days.length) return data;
 
   console.warn("記録の一部が読めないため、元の内容を別の名前で残します");
   keepRaw = !backup(raw);
-  const next = readable ? { ...data } : { history: {} };
-  delete next.reviews;
+  const next = readable ? { ...data, history: Object.fromEntries(goodDays) } : { history: {} };
+  if (!readable || !goodReviews) delete next.reviews;
   await saveData(next);
   return next;
 }

@@ -98,3 +98,10 @@ test("残せなかったときは、壊れた記録を上書きしない", async
   await saveData(await loadData());
   assert.equal(store.get(KEY), "こわれた");
 });
+
+test("日ごとの記録の中身が壊れていたら、原文を残し、読める日だけ使う", async () => {
+  const raw = JSON.stringify({ history: { "2026-12-01": { S: 3 }, "2026-12-02": "x" } });
+  store.set(KEY, raw);
+  assert.deepEqual((await loadData()).history, { "2026-12-01": { S: 3 } });
+  assert.equal(store.get(backups()[0]), raw);
+});

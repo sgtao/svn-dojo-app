@@ -179,7 +179,7 @@ export function genSRotate(shape = rnd(SHAPES.length)) {
     sub: "rotate",
     type: `S:rotate:${shape}`,
     sig: `${keyOf(shown)}/${keyOf(correct)}`,
-    text: "左の図形を回転させたものはどれ？（裏返しは不可）",
+    text: "上の図形を回転させたものはどれ？（裏返しは不可）",
     target: shown,
     options,
     answer: options.findIndex((o) => o.ok),

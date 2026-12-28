@@ -35,10 +35,10 @@ export function recordReview(reviews = empty, type, ok, day, sig) {
 }
 
 /* 今日出す分。古いものから、1 日の合計が 5 問まで */
-export function dueToday(reviews = empty, day) {
+export function dueToday(reviews = empty, day, usable = () => true) {
   const left = PER_DAY - (reviews.done?.day === day ? reviews.done.n : 0);
   return Object.values(reviews.items)
-    .filter((i) => i.due <= day)
+    .filter((i) => i.due <= day && usable(i))
     .sort((a, b) => a.due.localeCompare(b.due) || a.since.localeCompare(b.since))
     .slice(0, Math.max(0, left));
 }

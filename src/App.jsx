@@ -18,6 +18,8 @@ const RED = "#C73E2E";
 const PAPER = "#FAFAF9";
 const RULE = "#DCE3EE";
 const DRILL_SEC = 60;
+/* 画面が切り替わった直後のタップは、前の画面に向けたものとして無視する */
+const GUARD_MS = 350;
 
 /* ---------- 永続ストレージ ----------
    実装は src/storage.js（localStorage）を参照。
@@ -110,6 +112,8 @@ function MarkOverlay({ mark }) {
    問題カードと選択肢（検査と解き直しで同じもの）
    ============================================================ */
 const MARKS = ["①", "②", "③", "④"];
+/* キーの押しっぱなしで次々に答えないようにする */
+const noRepeat = (e) => { if (e.repeat) e.preventDefault(); };
 
 function Question({ q, mark, onAnswer }) {
   return (
@@ -148,7 +152,7 @@ function Question({ q, mark, onAnswer }) {
       {q.kind === "S" && q.sub === "rotate" ? (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           {q.options.map((o, i) => (
-            <button key={i} className="choice" aria-label={`選択肢${i + 1}`} onClick={() => onAnswer(i)} style={{
+            <button key={i} className="choice" aria-label={`選択肢${i + 1}`} onClick={() => onAnswer(i)} onKeyDown={noRepeat} style={{
               background: "#fff", border: `1.5px solid ${INK}`, borderRadius: 6,
               padding: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 8,
             }}>
@@ -160,7 +164,7 @@ function Question({ q, mark, onAnswer }) {
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           {q.choices.map((c, i) => (
-            <button key={i} className="choice" onClick={() => onAnswer(i)} style={{
+            <button key={i} className="choice" onClick={() => onAnswer(i)} onKeyDown={noRepeat} style={{
               background: "#fff", border: `1.5px solid ${INK}`, borderRadius: 6,
               padding: "16px 10px", cursor: "pointer",
               fontSize: q.kind === "N" ? 22 : 16, fontWeight: 600,
@@ -249,6 +253,25 @@ export default function App() {
   const vQueue = useRef([]);
   const lock = useRef(false);
   const timerRef = useRef(null);
+  const nextRef = useRef(null); // 採点の後、次へ進むまでの待ち
+  const shownAt = useRef(0); // 今の画面が出た時刻
+  const settled = () => performance.now() - shownAt.current > GUARD_MS;
+
+  useEffect(() => {
+    shownAt.current = performance.now();
+  }, [screen]);
+
+  // 開いたまま日付が変わったら、描き直す
+  const [, setToday] = useState(dayKey);
+  useEffect(() => {
+    const check = () => setToday(dayKey());
+    const id = setInterval(check, 30_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
 
   useEffect(() => {
     loadData().then(setData);
@@ -261,6 +284,7 @@ export default function App() {
   }, []);
 
   const startDrill = (m) => {
+    clearTimeout(nextRef.current);
     setMode(m);
     setScore(0);
     setAnswered(0);
@@ -290,6 +314,8 @@ export default function App() {
   }, [screen, mode]);
 
   const finishDrill = async () => {
+    clearTimeout(nextRef.current);
+    setMark(null);
     const day = dayKey();
     const d = await loadData();
     if (!d.history[day]) d.history[day] = {};
@@ -324,7 +350,7 @@ export default function App() {
     const ok = i === question.answer;
     setMark(ok ? "ok" : "ng");
     if (!ok) setMisses((m) => [...m, { q: question, chosen: i }]);
-    setTimeout(() => {
+    nextRef.current = setTimeout(() => {
       setMark(null);
       lock.current = false;
       next(ok);
@@ -333,7 +359,7 @@ export default function App() {
   };
 
   const onAnswer = (i) => {
-    if (lock.current || screen !== "drill") return;
+    if (lock.current || screen !== "drill" || timeLeft === 0 || !settled()) return;
     lock.current = true;
     const ok = grade(q, i, () => {
       const ni = qIdx + 1;
@@ -347,7 +373,7 @@ export default function App() {
 
   /* ---------- 解き直し（時間制限なし。点には入れない） ---------- */
   const startReview = () => {
-    const list = dueToday(data.reviews, dayKey()).map(makeReview).filter(Boolean);
+    const list = dueToday(data.reviews, dayKey(), makeReview).map(makeReview);
     if (list.length === 0) return;
     setReview({ list, i: 0, correct: 0 });
     setMisses([]);
@@ -357,7 +383,7 @@ export default function App() {
   };
 
   const onReviewAnswer = (i) => {
-    if (lock.current || screen !== "review") return;
+    if (lock.current || screen !== "review" || !settled()) return;
     lock.current = true;
     const question = review.list[review.i];
     const ok = grade(question, i, (right) => {
@@ -373,7 +399,7 @@ export default function App() {
   const todayRec = data.history[day] || {};
   const streak = streakOf(data.history);
   const last14 = last14Of(data.history);
-  const dueCount = dueToday(data.reviews, day).filter((i) => makeReview(i)).length;
+  const dueCount = dueToday(data.reviews, day, makeReview).length;
 
   /* ---------- 画面 ---------- */
   return (
@@ -558,10 +584,10 @@ export default function App() {
               <p style={{ color: RED, fontWeight: 700, fontSize: 14, margin: "4px 0 0" }}>本日の自己ベスト更新</p>
             )}
             <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 26 }}>
-              <button onClick={() => startDrill(mode)} style={primaryButton}>
+              <button onClick={() => settled() && startDrill(mode)} style={primaryButton}>
                 もう一度挑戦
               </button>
-              <button onClick={() => setScreen("home")} style={plainButton}>
+              <button onClick={() => settled() && setScreen("home")} style={plainButton}>
                 ホームへ
               </button>
             </div>
@@ -585,7 +611,7 @@ export default function App() {
             <p style={{ fontSize: 14 }}>
               {review.list.length} 問中 {review.correct} 問正解
             </p>
-            <button onClick={() => setScreen("home")} style={primaryButton}>
+            <button onClick={() => settled() && setScreen("home")} style={primaryButton}>
               ホームへ
             </button>
             <MissList misses={misses} />
