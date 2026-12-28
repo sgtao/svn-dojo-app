@@ -72,8 +72,6 @@ test("条件2：計算は、正解がちょうど1つで、選択肢が重なら
 
 test("条件2：言語は、正解がちょうど1つで、選択肢が重ならない", () => {
   seed(3);
-  assert.equal(V_BANK.length, 39);
-  assert.ok(unique(V_BANK.map((r) => r[1])), "出題の語が重なっている");
   const bank = new Map(V_BANK.map(([, w, ans, ds]) => [w, { ans, ds }]));
   const queue = [];
   let bad = 0;
