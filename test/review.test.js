@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { recordMiss, recordReview, dueToday } from "../src/lib/review.js";
-import { genN, genV, genSRotate, genSBlocks, makeReview, V_BANK } from "../src/lib/questions.js";
+import { genN, genV, genSRotate, genSBlocks, makeReview, V_BANK, SHAPES } from "../src/lib/questions.js";
 
 const miss = (r, type, day) => recordMiss(r, { type, sig: "x" }, day);
 const due = (r, day) => dueToday(r, day).map((i) => i.type);
@@ -56,8 +56,10 @@ test("条件5：1日5問まで。古いものから出し、残りは翌日", ()
 
 test("解き直しは同じ型。図形と計算は別の問題にする", () => {
   const seen = new Set();
-  for (let i = 0; i < 3000; i++) {
-    const originals = [genN(i % 30), genV([]), genSRotate(), genSBlocks()];
+  const rounds = Math.max(3000, V_BANK.length);
+  for (let i = 0; i < rounds; i++) {
+    // 語と図形は、順に回して全部を通す
+    const originals = [genN(i % 30), genV([V_BANK[i % V_BANK.length]]), genSRotate(i % SHAPES.length), genSBlocks()];
     for (const q of originals) {
       const again = makeReview({ type: q.type, sig: q.sig, hard: q.hard });
       assert.equal(again.type, q.type);
@@ -66,7 +68,7 @@ test("解き直しは同じ型。図形と計算は別の問題にする", () =>
       else assert.equal(again.text, q.text);
     }
   }
-  assert.equal(seen.size, 4 + V_BANK.length + 7 + 1, "出ていない型がある");
+  assert.equal(seen.size, 4 + V_BANK.length + SHAPES.length + 1, "出ていない型がある");
   assert.equal(makeReview({ type: "V:ない語" }), null);
 });
 
