@@ -5,7 +5,7 @@ import { V_BANK } from "../src/data/words.js";
 
 // 版 0.2.0 の語と図形を、そのまま写したもの
 const old = JSON.parse(readFileSync(new URL("./fixtures/v020.json", import.meta.url)));
-const PER_TYPE = 30;
+const PER_TYPE = 150;
 
 test("v0.3.0 条件1：言語の数は、似た意味と反対の意味が同じ", () => {
   const count = (t) => V_BANK.filter((r) => r[0] === t).length;
