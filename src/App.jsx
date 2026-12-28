@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { loadData, saveData } from "./storage";
-import { genN, genV, genS, makeVQueue, norm } from "./lib/questions.js";
+import { loadData, saveData } from "./storage.js";
+import { genN, genV, genS, makeVQueue, makeReview, norm } from "./lib/questions.js";
+import { dayKey, streakOf, last14Of } from "./lib/history.js";
+import { recordMiss, recordReview, dueToday } from "./lib/review.js";
 
 /* ============================================================
    SVN 適性ドリル道場
@@ -16,12 +18,6 @@ const RED = "#C73E2E";
 const PAPER = "#FAFAF9";
 const RULE = "#DCE3EE";
 const DRILL_SEC = 60;
-
-const todayStr = () => {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-};
 
 /* ---------- 永続ストレージ ----------
    実装は src/storage.js（localStorage）を参照。
@@ -111,6 +107,124 @@ function MarkOverlay({ mark }) {
 }
 
 /* ============================================================
+   問題カードと選択肢（検査と解き直しで同じもの）
+   ============================================================ */
+const MARKS = ["①", "②", "③", "④"];
+
+function Question({ q, mark, onAnswer }) {
+  return (
+    <>
+      {/* 問題カード */}
+      <div style={{
+        position: "relative", background: "#fff",
+        border: `1.5px solid ${INK}`, borderRadius: 6,
+        padding: "22px 18px", marginBottom: 16, minHeight: 150,
+        boxShadow: "2px 2px 0 rgba(28,43,69,.12)",
+      }}>
+        <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{q.text}</p>
+
+        {q.kind === "N" && (
+          <p className="mono" style={{ fontSize: 40, fontWeight: 700, textAlign: "center", margin: "22px 0 6px" }}>
+            {q.text}
+          </p>
+        )}
+
+        {q.kind === "S" && q.sub === "rotate" && (
+          <div style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>
+            <PolySVG cells={q.target} size={110} />
+          </div>
+        )}
+
+        {q.kind === "S" && q.sub === "blocks" && (
+          <div style={{ display: "flex", justifyContent: "center", marginTop: 4 }}>
+            <BlocksSVG heights={q.heights} />
+          </div>
+        )}
+
+        <MarkOverlay mark={mark} />
+      </div>
+
+      {/* 選択肢 */}
+      {q.kind === "S" && q.sub === "rotate" ? (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          {q.options.map((o, i) => (
+            <button key={i} className="choice" aria-label={`選択肢${i + 1}`} onClick={() => onAnswer(i)} style={{
+              background: "#fff", border: `1.5px solid ${INK}`, borderRadius: 6,
+              padding: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 8,
+            }}>
+              <span className="mono" style={{ fontWeight: 700 }}>{MARKS[i]}</span>
+              <PolySVG cells={o.cells} size={72} />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          {q.choices.map((c, i) => (
+            <button key={i} className="choice" onClick={() => onAnswer(i)} style={{
+              background: "#fff", border: `1.5px solid ${INK}`, borderRadius: 6,
+              padding: "16px 10px", cursor: "pointer",
+              fontSize: q.kind === "N" ? 22 : 16, fontWeight: 600,
+            }}>
+              <span className="mono" style={{ color: SUB, marginRight: 8, fontSize: 14 }}>
+                {MARKS[i]}
+              </span>
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function MissList({ misses }) {
+  if (misses.length === 0) return null;
+  const answer = (q, i) =>
+    q.sub === "rotate" ? (
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+        {MARKS[i]}
+        <PolySVG cells={q.options[i].cells} size={64} />
+      </span>
+    ) : (
+      <span>{q.choices[i]}</span>
+    );
+  return (
+    <section style={{ marginTop: 30, textAlign: "left" }}>
+      <h2 style={{ fontSize: 12, letterSpacing: "0.18em", color: SUB, fontWeight: 600 }}>間違えた問題</h2>
+      <ol style={{ listStyle: "none", padding: 0, margin: 0 }}>
+        {misses.map(({ q, chosen }, n) => (
+          <li key={n} style={{
+            background: "#fff", border: `1px solid ${RULE}`, borderRadius: 6,
+            padding: "12px 14px", marginTop: 8, fontSize: 14,
+          }}>
+            <div style={{ fontWeight: 600 }}>{q.text}</div>
+            {q.sub === "rotate" && <PolySVG cells={q.target} size={80} />}
+            {q.sub === "blocks" && <BlocksSVG heights={q.heights} />}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 18, marginTop: 6, alignItems: "center" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: SUB }}>
+                選んだ答え {answer(q, chosen)}
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: RED, fontWeight: 700 }}>
+                正解 {answer(q, q.answer)}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+const primaryButton = {
+  background: INK, color: "#fff", border: "none", borderRadius: 6,
+  padding: "12px 22px", fontSize: 15, fontWeight: 700, cursor: "pointer",
+};
+const plainButton = {
+  background: "#fff", color: INK, border: `1.5px solid ${INK}`, borderRadius: 6,
+  padding: "12px 22px", fontSize: 15, fontWeight: 700, cursor: "pointer",
+};
+
+/* ============================================================
    メインコンポーネント
    ============================================================ */
 const MODES = {
@@ -120,7 +234,7 @@ const MODES = {
 };
 
 export default function App() {
-  const [screen, setScreen] = useState("home"); // home | drill | result
+  const [screen, setScreen] = useState("home"); // home | drill | result | review | reviewDone
   const [mode, setMode] = useState(null);
   const [data, setData] = useState({ history: {} });
   const [q, setQ] = useState(null);
@@ -130,6 +244,8 @@ export default function App() {
   const [timeLeft, setTimeLeft] = useState(DRILL_SEC);
   const [mark, setMark] = useState(null);
   const [isNewBest, setIsNewBest] = useState(false);
+  const [misses, setMisses] = useState([]);
+  const [review, setReview] = useState({ list: [], i: 0, correct: 0 });
   const vQueue = useRef([]);
   const lock = useRef(false);
   const timerRef = useRef(null);
@@ -152,6 +268,7 @@ export default function App() {
     setTimeLeft(DRILL_SEC);
     setMark(null);
     lock.current = false;
+    setMisses([]);
     if (m === "V") vQueue.current = makeVQueue();
     nextQuestion(m, 0);
     setScreen("drill");
@@ -172,16 +289,8 @@ export default function App() {
     return () => clearInterval(timerRef.current);
   }, [screen, mode]);
 
-  // 終了処理
-  useEffect(() => {
-    if (screen === "drill" && timeLeft === 0) {
-      finishDrill();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeLeft]);
-
   const finishDrill = async () => {
-    const day = todayStr();
+    const day = dayKey();
     const d = await loadData();
     if (!d.history[day]) d.history[day] = {};
     const prev = d.history[day][mode] || 0;
@@ -193,51 +302,78 @@ export default function App() {
     setScreen("result");
   };
 
-  const onAnswer = (i) => {
-    if (lock.current || screen !== "drill") return;
-    lock.current = true;
-    const ok = i === q.answer;
+  // 終了処理
+  useEffect(() => {
+    if (screen === "drill" && timeLeft === 0) {
+      // 保存を待ってから画面を切り替えるので、描画の連鎖は起きない
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      finishDrill();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timeLeft]);
+
+  const updateReviews = async (change) => {
+    const d = await loadData();
+    d.reviews = change(d.reviews);
+    await saveData(d);
+    setData(d);
+  };
+
+  /* 採点して、少し待ってから次へ進む */
+  const grade = (question, i, next) => {
+    const ok = i === question.answer;
     setMark(ok ? "ok" : "ng");
-    if (ok) setScore((s) => s + 1);
-    setAnswered((a) => a + 1);
+    if (!ok) setMisses((m) => [...m, { q: question, chosen: i }]);
     setTimeout(() => {
       setMark(null);
       lock.current = false;
+      next(ok);
+    }, ok ? 260 : 480);
+    return ok;
+  };
+
+  const onAnswer = (i) => {
+    if (lock.current || screen !== "drill") return;
+    lock.current = true;
+    const ok = grade(q, i, () => {
       const ni = qIdx + 1;
       setQIdx(ni);
       nextQuestion(mode, ni);
-    }, ok ? 260 : 480);
+    });
+    if (ok) setScore((s) => s + 1);
+    else updateReviews((r) => recordMiss(r, q, dayKey()));
+    setAnswered((a) => a + 1);
+  };
+
+  /* ---------- 解き直し（時間制限なし。点には入れない） ---------- */
+  const startReview = () => {
+    const list = dueToday(data.reviews, dayKey()).map(makeReview).filter(Boolean);
+    if (list.length === 0) return;
+    setReview({ list, i: 0, correct: 0 });
+    setMisses([]);
+    setMark(null);
+    lock.current = false;
+    setScreen("review");
+  };
+
+  const onReviewAnswer = (i) => {
+    if (lock.current || screen !== "review") return;
+    lock.current = true;
+    const question = review.list[review.i];
+    const ok = grade(question, i, (right) => {
+      const last = review.i + 1 === review.list.length;
+      setReview((r) => ({ ...r, i: last ? r.i : r.i + 1, correct: r.correct + (right ? 1 : 0) }));
+      if (last) setScreen("reviewDone");
+    });
+    updateReviews((r) => recordReview(r, question.type, ok, dayKey(), question.sig));
   };
 
   /* ---------- 集計 ---------- */
-  const day = todayStr();
+  const day = dayKey();
   const todayRec = data.history[day] || {};
-  const streak = (() => {
-    let n = 0;
-    const d = new Date();
-    for (;;) {
-      const p = (x) => String(x).padStart(2, "0");
-      const key = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-      const rec = data.history[key];
-      if (rec && Object.keys(rec).length > 0) {
-        n++;
-        d.setDate(d.getDate() - 1);
-      } else break;
-    }
-    return n;
-  })();
-  const last14 = (() => {
-    const arr = [];
-    const d = new Date();
-    d.setDate(d.getDate() - 13);
-    for (let i = 0; i < 14; i++) {
-      const p = (x) => String(x).padStart(2, "0");
-      const key = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-      arr.push({ key, rec: data.history[key] || {} });
-      d.setDate(d.getDate() + 1);
-    }
-    return arr;
-  })();
+  const streak = streakOf(data.history);
+  const last14 = last14Of(data.history);
+  const dueCount = dueToday(data.reviews, day).filter((i) => makeReview(i)).length;
 
   /* ---------- 画面 ---------- */
   return (
@@ -283,6 +419,20 @@ export default function App() {
         {/* ===== ホーム ===== */}
         {screen === "home" && (
           <main>
+            {dueCount > 0 && (
+              <button onClick={startReview} style={{
+                display: "block", width: "100%", textAlign: "left",
+                background: "#FFFFFF", border: `2px solid ${RED}`, color: RED,
+                borderRadius: 6, padding: "14px 16px", marginBottom: 16,
+                fontSize: 16, fontWeight: 700, cursor: "pointer",
+              }}>
+                今日の解き直し <span className="mono">{dueCount}</span> 問
+                <span style={{ display: "block", fontSize: 12, fontWeight: 400, color: SUB, marginTop: 2 }}>
+                  前に間違えた型。時間制限なし、点には入りません。
+                </span>
+              </button>
+            )}
+
             <p style={{ fontSize: 13, color: SUB, margin: "0 0 16px", lineHeight: 1.7 }}>
               各60秒。正答数がそのまま得点になります。<br />
               今日の記録：
@@ -373,65 +523,7 @@ export default function App() {
               }} />
             </div>
 
-            {/* 問題カード */}
-            <div style={{
-              position: "relative", background: "#fff",
-              border: `1.5px solid ${INK}`, borderRadius: 6,
-              padding: "22px 18px", marginBottom: 16, minHeight: 150,
-              boxShadow: "2px 2px 0 rgba(28,43,69,.12)",
-            }}>
-              <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{q.text}</p>
-
-              {q.kind === "N" && (
-                <p className="mono" style={{ fontSize: 40, fontWeight: 700, textAlign: "center", margin: "22px 0 6px" }}>
-                  {q.text}
-                </p>
-              )}
-
-              {q.kind === "S" && q.sub === "rotate" && (
-                <div style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>
-                  <PolySVG cells={q.target} size={110} />
-                </div>
-              )}
-
-              {q.kind === "S" && q.sub === "blocks" && (
-                <div style={{ display: "flex", justifyContent: "center", marginTop: 4 }}>
-                  <BlocksSVG heights={q.heights} />
-                </div>
-              )}
-
-              <MarkOverlay mark={mark} />
-            </div>
-
-            {/* 選択肢 */}
-            {q.kind === "S" && q.sub === "rotate" ? (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                {q.options.map((o, i) => (
-                  <button key={i} className="choice" onClick={() => onAnswer(i)} style={{
-                    background: "#fff", border: `1.5px solid ${INK}`, borderRadius: 6,
-                    padding: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 8,
-                  }}>
-                    <span className="mono" style={{ fontWeight: 700 }}>{["①", "②", "③", "④"][i]}</span>
-                    <PolySVG cells={o.cells} size={72} />
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                {q.choices.map((c, i) => (
-                  <button key={i} className="choice" onClick={() => onAnswer(i)} style={{
-                    background: "#fff", border: `1.5px solid ${INK}`, borderRadius: 6,
-                    padding: "16px 10px", cursor: "pointer",
-                    fontSize: q.kind === "N" ? 22 : 16, fontWeight: 600,
-                  }}>
-                    <span className="mono" style={{ color: SUB, marginRight: 8, fontSize: 14 }}>
-                      {["①", "②", "③", "④"][i]}
-                    </span>
-                    {c}
-                  </button>
-                ))}
-              </div>
-            )}
+            <Question q={q} mark={mark} onAnswer={onAnswer} />
 
             <div style={{ textAlign: "right", marginTop: 14, fontSize: 13, color: SUB }}>
               正答 <span className="mono" style={{ fontSize: 18, color: INK }}>{score}</span> ／ {answered}
@@ -466,19 +558,37 @@ export default function App() {
               <p style={{ color: RED, fontWeight: 700, fontSize: 14, margin: "4px 0 0" }}>本日の自己ベスト更新</p>
             )}
             <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 26 }}>
-              <button onClick={() => startDrill(mode)} style={{
-                background: INK, color: "#fff", border: "none", borderRadius: 6,
-                padding: "12px 22px", fontSize: 15, fontWeight: 700, cursor: "pointer",
-              }}>
+              <button onClick={() => startDrill(mode)} style={primaryButton}>
                 もう一度挑戦
               </button>
-              <button onClick={() => setScreen("home")} style={{
-                background: "#fff", color: INK, border: `1.5px solid ${INK}`, borderRadius: 6,
-                padding: "12px 22px", fontSize: 15, fontWeight: 700, cursor: "pointer",
-              }}>
+              <button onClick={() => setScreen("home")} style={plainButton}>
                 ホームへ
               </button>
             </div>
+            <MissList misses={misses} />
+          </main>
+        )}
+
+        {/* ===== 解き直し ===== */}
+        {screen === "review" && (
+          <main>
+            <p style={{ fontSize: 13, color: SUB, margin: "0 0 16px" }}>
+              解き直し｜第 <span className="mono">{review.i + 1}</span> ／ {review.list.length} 問（時間制限なし）
+            </p>
+            <Question q={review.list[review.i]} mark={mark} onAnswer={onReviewAnswer} />
+          </main>
+        )}
+
+        {screen === "reviewDone" && (
+          <main style={{ textAlign: "center", paddingTop: 24 }}>
+            <p style={{ fontSize: 16, fontWeight: 700 }}>解き直しが終わりました</p>
+            <p style={{ fontSize: 14 }}>
+              {review.list.length} 問中 {review.correct} 問正解
+            </p>
+            <button onClick={() => setScreen("home")} style={primaryButton}>
+              ホームへ
+            </button>
+            <MissList misses={misses} />
           </main>
         )}
       </div>

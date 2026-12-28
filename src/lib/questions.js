@@ -15,9 +15,9 @@ export const shuffle = (arr) => {
 /* ============================================================
    検査N：数理（計算スピード）
    ============================================================ */
-export function genN(idx) {
+export function genN(idx, fixedOp) {
   const hard = idx >= 8;
-  const op = pick(hard ? ["+", "-", "×", "÷"] : ["+", "-", "×"]);
+  const op = fixedOp ?? pick(hard ? ["+", "-", "×", "÷"] : ["+", "-", "×"]);
   let a, b, ans;
   if (op === "+") {
     a = 12 + rnd(hard ? 88 : 40);
@@ -44,6 +44,9 @@ export function genN(idx) {
   const choices = shuffle([...set]);
   return {
     kind: "N",
+    type: `N:${op}`,
+    sig: `${a} ${op} ${b} =`,
+    hard,
     text: `${a} ${op} ${b} =`,
     choices: choices.map(String),
     answer: choices.indexOf(ans),
@@ -105,6 +108,8 @@ export function genV(queue) {
   const choices = shuffle([ans, ...ds]);
   return {
     kind: "V",
+    type: `V:${w}`,
+    sig: w,
     text:
       type === "類"
         ? `「${w}」と最も意味が近い語は？`
@@ -144,8 +149,8 @@ export const rotN = (cells, n) => {
 export const keyOf = (cells) => norm(cells).map((c) => c.join(",")).join(";");
 
 
-export function genSRotate() {
-  const base = pick(SHAPES);
+export function genSRotate(shape = rnd(SHAPES.length)) {
+  const base = SHAPES[shape];
   const shown = rotN(base, rnd(4));
   const correct = rotN(shown, 1 + rnd(3));
   const mir = mirror(shown);
@@ -172,6 +177,8 @@ export function genSRotate() {
   return {
     kind: "S",
     sub: "rotate",
+    type: `S:rotate:${shape}`,
+    sig: `${keyOf(shown)}/${keyOf(correct)}`,
     text: "左の図形を回転させたものはどれ？（裏返しは不可）",
     target: shown,
     options,
@@ -207,6 +214,8 @@ export function genSBlocks() {
   return {
     kind: "S",
     sub: "blocks",
+    type: "S:blocks",
+    sig: JSON.stringify(h),
     text: "積み木は全部で何個？（浮いている積み木はない）",
     heights: h,
     choices: choices.map((n) => `${n}個`),
@@ -216,4 +225,21 @@ export function genSBlocks() {
 
 export function genS() {
   return rnd(2) ? genSRotate() : genSBlocks();
+}
+
+/* 解き直しの問題。言語は同じ語で選択肢の順を変え、図形と計算は同じ型の別の問題にする */
+export function makeReview({ type, sig, hard }) {
+  const [kind, name, shape] = type.split(":");
+  if (kind === "V") {
+    const row = V_BANK.find((r) => r[1] === name);
+    return row ? genV([row]) : null;
+  }
+  let make;
+  if (kind === "N" && ["+", "-", "×", "÷"].includes(name)) make = () => genN(hard ? 8 : 0, name);
+  else if (type === "S:blocks") make = genSBlocks;
+  else if (kind === "S" && name === "rotate" && SHAPES[shape]) make = () => genSRotate(Number(shape));
+  else return null;
+  let q = make();
+  while (q.sig === sig) q = make();
+  return q;
 }
