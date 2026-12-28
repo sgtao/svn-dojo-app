@@ -1,8 +1,11 @@
 /* 出題の処理。画面を持たないので、テストから直接呼べる */
 import { V_BANK } from "../data/words.js";
+import { rnd } from "./random.js";
+import { genD, D_TYPES } from "./discrepancy.js";
+import { genC, C_FIELDS } from "./match.js";
 
 /* ---------- 共通ユーティリティ ---------- */
-export const rnd = (n) => Math.floor(Math.random() * n);
+export { rnd };
 const pick = (arr) => arr[rnd(arr.length)];
 export const shuffle = (arr) => {
   const a = [...arr];
@@ -204,6 +207,8 @@ export function makeReview({ type, sig, hard }) {
   }
   let make;
   if (kind === "N" && ["+", "-", "×", "÷"].includes(name)) make = () => genN(hard ? 8 : 0, name);
+  else if (kind === "D" && D_TYPES.includes(name)) make = () => genD(hard ? 8 : 0, name);
+  else if (kind === "C" && C_FIELDS.includes(name)) make = () => genC(hard ? 8 : 0, name);
   else if (type === "S:blocks") make = genSBlocks;
   else if (kind === "S" && name === "rotate" && SHAPES[shape]) make = () => genSRotate(Number(shape));
   else return null;
