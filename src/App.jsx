@@ -8,6 +8,9 @@ import { genC } from "./lib/match.js";
 import { pointsOf } from "./lib/score.js";
 import { applyDrill } from "./lib/session.js";
 import { seams } from "./lib/cells.js";
+import { genR, makeRQueue } from "./lib/reason.js";
+import { pickItem, applySummary } from "./lib/summary.js";
+import Summary from "./Summary.jsx";
 
 /* ============================================================
    SVN 適性ドリル道場
@@ -190,7 +193,21 @@ function Question({ q, mark, onAnswer }) {
         {q.kind === "D" && (
           <p style={{ margin: "0 0 10px", fontSize: 13, color: SUB }}>数字のつじつまは合っている？</p>
         )}
-        <p style={{ margin: 0, fontSize: q.kind === "D" ? 19 : 15, fontWeight: 600, lineHeight: 1.7 }}>{q.text}</p>
+        {q.kind === "R" ? (
+          <>
+            <p style={{ margin: "0 0 10px", fontSize: 13, color: SUB }}>回答と理由はつながっている？</p>
+            <dl style={{ margin: 0, fontSize: 15, lineHeight: 1.7 }}>
+              <dt style={{ color: SUB, fontSize: 12 }}>質問</dt>
+              <dd style={{ margin: "0 0 8px" }}>{q.text}</dd>
+              <dt style={{ color: SUB, fontSize: 12 }}>回答</dt>
+              <dd style={{ margin: "0 0 8px" }}>{q.reply}</dd>
+              <dt style={{ color: SUB, fontSize: 12 }}>理由</dt>
+              <dd style={{ margin: 0 }}>{q.reason}</dd>
+            </dl>
+          </>
+        ) : (
+          <p style={{ margin: 0, fontSize: q.kind === "D" ? 19 : 15, fontWeight: 600, lineHeight: 1.7 }}>{q.text}</p>
+        )}
 
         {q.kind === "C" && <Sheets rows={q.rows} />}
 
@@ -289,7 +306,10 @@ function MissList({ misses }) {
                 正解 {answer(q, q.answer)}
               </span>
             </div>
-            {q.kind === "D" && <div style={{ marginTop: 6, fontSize: 13, color: SUB }}>{q.note}</div>}
+            {(q.kind === "D" || q.kind === "R") && <div style={{ marginTop: 6, fontSize: 13, color: SUB }}>{q.note}</div>}
+            {q.kind === "R" && (
+              <div style={{ marginTop: 4, fontSize: 13, color: SUB }}>回答：{q.reply} ／ 理由：{q.reason}</div>
+            )}
           </li>
         ))}
       </ol>
@@ -315,6 +335,7 @@ const MODES = {
   N: { label: "数理", desc: "四則演算スピード" },
   D: { label: "数字の違和感", desc: "数字は合っている？おかしい？" },
   C: { label: "照合", desc: "原本と写しの違いを探す" },
+  R: { label: "理由付け", desc: "回答と理由はつながっている？" },
 };
 
 export default function App() {
@@ -331,6 +352,8 @@ export default function App() {
   const [misses, setMisses] = useState([]);
   const [review, setReview] = useState({ list: [], i: 0, correct: 0 });
   const vQueue = useRef([]);
+  const rQueue = useRef([]);
+  const [summaryItem, setSummaryItem] = useState(null);
   const lock = useRef(false);
   const timerRef = useRef(null);
   const nextRef = useRef(null); // 採点の後、次へ進むまでの待ち
@@ -362,6 +385,7 @@ export default function App() {
     else if (m === "V") setQ(genV(vQueue.current));
     else if (m === "S") setQ(genS());
     else if (m === "D") setQ(genD(idx));
+    else if (m === "R") setQ(genR(rQueue.current));
     else setQ(genC(idx));
   }, []);
 
@@ -376,6 +400,7 @@ export default function App() {
     lock.current = false;
     setMisses([]);
     if (m === "V") vQueue.current = makeVQueue();
+    if (m === "R") rQueue.current = makeRQueue();
     nextQuestion(m, 0);
     setScreen("drill");
   };
@@ -397,7 +422,7 @@ export default function App() {
 
   const points = pointsOf(mode, score, answered);
   const tally =
-    mode === "D" ? `正答 ${score} − 誤答 ${answered - score}（点は 0 より下になりません）` : null;
+    (mode === "D" || mode === "R") ? `正答 ${score} − 誤答 ${answered - score}（点は 0 より下になりません）` : null;
 
   // 60 秒を終えたとき。点と解き直しの予定を、1 回の保存でまとめて書く
   const finishDrill = async () => {
@@ -433,6 +458,15 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeLeft]);
+
+  // 要約の「終える」。回答数だけを足して保存する。書いた文と印は残さない
+  const finishSummary = async () => {
+    const d = await loadData();
+    const next = applySummary(d, dayKey());
+    await saveData(next);
+    setData(next);
+    setScreen("home");
+  };
 
   const updateReviews = async (change) => {
     const d = await loadData();
@@ -558,7 +592,7 @@ export default function App() {
 
             <p style={{ fontSize: 13, color: SUB, margin: "0 0 16px", lineHeight: 1.7 }}>
               各60秒。正答数がそのまま得点になります。<br />
-              数字の違和感だけは、正答数から誤答数を引きます。<br />
+              数字の違和感と理由付けは、正答数から誤答数を引きます。<br />
               今日の記録：
               <span className="mono" style={{ marginLeft: 6 }}>
                 {Object.keys(MODES).map((k) => `${k} ${todayRec[k] ?? "–"}`).join(" ／ ")}
@@ -590,6 +624,23 @@ export default function App() {
                 </span>
               </button>
             ))}
+
+            <button
+              onClick={() => { if (settled()) { setSummaryItem(pickItem(data.history)); setScreen("summary"); } }}
+              style={{
+                display: "flex", alignItems: "center", gap: 16, width: "100%", textAlign: "left",
+                background: "#FFFFFF", border: `1.5px dashed ${INK}`, borderRadius: 6,
+                padding: "14px 16px", marginBottom: 12, cursor: "pointer",
+              }}
+            >
+              <span style={{ flex: 1 }}>
+                <span style={{ display: "block", fontWeight: 700, fontSize: 16 }}>要約の練習</span>
+                <span style={{ display: "block", fontSize: 12, color: SUB, marginTop: 2 }}>例文を短くまとめる。時間制限と点はありません。</span>
+              </span>
+              <span style={{ fontSize: 12, color: SUB }}>
+                本日 <span className="mono" style={{ fontSize: 18, color: INK }}>{todayRec.Y ?? 0}</span> 問
+              </span>
+            </button>
 
             {/* 14日間の推移 */}
             <section style={{ marginTop: 26 }}>
@@ -624,6 +675,11 @@ export default function App() {
               </p>
             </section>
           </main>
+        )}
+
+        {/* ===== 要約の練習 ===== */}
+        {screen === "summary" && summaryItem && (
+          <Summary item={summaryItem} onQuit={() => setScreen("home")} onDone={finishSummary} />
         )}
 
         {/* ===== ドリル ===== */}
