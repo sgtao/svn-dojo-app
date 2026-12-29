@@ -2,10 +2,11 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { loadData, saveData } from "./storage.js";
 import { genN, genV, genS, makeVQueue, makeReview, norm } from "./lib/questions.js";
 import { dayKey, streakOf, last14Of } from "./lib/history.js";
-import { recordMiss, recordReview, dueToday } from "./lib/review.js";
+import { recordReview, dueToday } from "./lib/review.js";
 import { genD } from "./lib/discrepancy.js";
 import { genC } from "./lib/match.js";
 import { pointsOf } from "./lib/score.js";
+import { applyDrill } from "./lib/session.js";
 
 /* ============================================================
    SVN 適性ドリル道場
@@ -357,19 +358,29 @@ export default function App() {
   const tally =
     mode === "D" ? `正答 ${score} − 誤答 ${answered - score}（点は 0 より下になりません）` : null;
 
+  // 60 秒を終えたとき。点と解き直しの予定を、1 回の保存でまとめて書く
   const finishDrill = async () => {
     clearTimeout(nextRef.current);
     setMark(null);
     const day = dayKey();
     const d = await loadData();
-    if (!d.history[day]) d.history[day] = {};
-    const prev = d.history[day][mode] || 0;
-    const best = Math.max(prev, points);
+    const prev = d.history[day]?.[mode] || 0;
     setIsNewBest(points > prev && prev > 0 ? true : prev === 0);
-    d.history[day][mode] = best;
-    await saveData(d);
-    setData({ ...d });
+    const next = applyDrill(d, { mode, day, points, misses });
+    await saveData(next);
+    setData(next);
     setScreen("result");
+  };
+
+  // 途中でやめる。点も解き直しの予定も残さない。時間切れの後と、切り替えの直後は効かせない
+  const quitDrill = () => {
+    if (screen !== "drill" || timeLeft === 0 || !settled()) return;
+    clearTimeout(nextRef.current);
+    clearInterval(timerRef.current);
+    setMark(null);
+    setMisses([]);
+    lock.current = false;
+    setScreen("home");
   };
 
   // 終了処理
@@ -411,7 +422,6 @@ export default function App() {
       nextQuestion(mode, ni);
     });
     if (ok) setScore((s) => s + 1);
-    else updateReviews((r) => recordMiss(r, q, dayKey()));
     setAnswered((a) => a + 1);
   };
 
@@ -492,7 +502,7 @@ export default function App() {
         {screen === "home" && (
           <main>
             {dueCount > 0 && (
-              <button onClick={startReview} style={{
+              <button onClick={() => settled() && startReview()} style={{
                 display: "block", width: "100%", textAlign: "left",
                 background: "#FFFFFF", border: `2px solid ${RED}`, color: RED,
                 borderRadius: 6, padding: "14px 16px", marginBottom: 16,
@@ -517,7 +527,7 @@ export default function App() {
             {Object.entries(MODES).map(([k, m]) => (
               <button
                 key={k}
-                onClick={() => startDrill(k)}
+                onClick={() => settled() && startDrill(k)}
                 style={{
                   display: "flex", alignItems: "center", gap: 16,
                   width: "100%", textAlign: "left",
@@ -579,7 +589,17 @@ export default function App() {
         {screen === "drill" && q && (
           <main>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-              <span style={{ fontSize: 13, color: SUB }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 13, color: SUB }}>
+                <button
+                  onClick={quitDrill}
+                  aria-label="検査をやめてホームへ戻る（記録しない）"
+                  style={{
+                    background: "none", border: `1px solid ${SUB}`, borderRadius: 4,
+                    color: SUB, padding: "4px 8px", fontSize: 13, cursor: "pointer",
+                  }}
+                >
+                  ← やめる
+                </button>
                 検査{mode}｜第 <span className="mono">{qIdx + 1}</span> 問
               </span>
               <span className="mono" style={{
