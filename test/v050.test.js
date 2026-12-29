@@ -121,3 +121,130 @@ test("条件3：足し算は、1つだけ同じ・4つとも同じの割合と�
     assert.ok(Math.abs(p - 0.25) <= 0.02, `正解の順位: ${p}`);
   }
 });
+
+// ---- 条件4・5：組み合わせ。判定は、問題作り（join.js）と別に書いた総当たり ----
+import { genSJoin } from "../src/lib/join.js";
+
+const norm2 = (cells) => {
+  const mx = Math.min(...cells.map((c) => c[0]));
+  const my = Math.min(...cells.map((c) => c[1]));
+  return cells.map(([x, y]) => [x - mx, y - my]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+};
+const turn2 = (cells) => norm2(cells.map(([x, y]) => [y, -x]));
+const turnsOf = (cells) => {
+  const out = [];
+  let c = norm2(cells);
+  for (let i = 0; i < 4; i++) {
+    out.push(c);
+    c = turn2(c);
+  }
+  return out;
+};
+const keyJ = (cells) => norm2(cells).map((c) => c.join(",")).join(";");
+
+// 片 A を、回し方と置く場所をすべて試し、残りが片 B の回したもの（どれか）と同じか
+function canJoin(shape, A, B) {
+  const shapeSet = new Set(shape.map((c) => c.join(",")));
+  const bKeys = new Set(turnsOf(B).map(keyJ));
+  for (const r of turnsOf(A)) {
+    for (const c of shape) {
+      for (const p of r) {
+        const dx = c[0] - p[0];
+        const dy = c[1] - p[1];
+        const placed = r.map(([x, y]) => [x + dx, y + dy]);
+        if (!placed.every(([x, y]) => shapeSet.has(`${x},${y}`))) continue;
+        const rest = shape.filter(([x, y]) => !placed.some(([px, py]) => px === x && py === y));
+        if (rest.length === 4 && bKeys.has(keyJ(rest))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+// 形の中に、片（回してよい）がそのまま入るか
+function contains(shape, P) {
+  const shapeSet = new Set(shape.map((c) => c.join(",")));
+  for (const r of turnsOf(P)) {
+    for (const c of shape) {
+      for (const p of r) {
+        const dx = c[0] - p[0];
+        const dy = c[1] - p[1];
+        if (r.every(([x, y]) => shapeSet.has(`${x + dx},${y + dy}`))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const perimeter = (shape) => {
+  const s = new Set(shape.map((c) => c.join(",")));
+  let n = 0;
+  for (const [x, y] of shape) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!s.has(`${x + dx},${y + dy}`)) n++;
+  }
+  return n;
+};
+
+test("条件4：組み合わせは、作れる形がちょうど1つで、それが正解。総当たりと全問で一致する（1万問）", () => {
+  seed(11);
+  let notOne = 0, wrongAnswer = 0, dup = 0;
+  for (let i = 0; i < 10_000; i++) {
+    const q = genSJoin();
+    const formable = q.options.map((o, k) => (canJoin(o.cells, q.pieces[0], q.pieces[1]) ? k : -1)).filter((k) => k >= 0);
+    if (formable.length !== 1) notOne++;
+    if (formable[0] !== q.answer) wrongAnswer++;
+    if (new Set(q.options.map((o) => keyJ(o.cells))).size !== 4) dup++;
+  }
+  assert.deepEqual({ notOne, wrongAnswer, dup }, { notOne: 0, wrongAnswer: 0, dup: 0 });
+});
+
+test("条件5：組み合わせの近道は、選択肢だけでは30%以下、片1つでは40%以下（4万問）", () => {
+  seed(12);
+  const qs = Array.from({ length: 40_000 }, () => genSJoin());
+  const half1 = qs.slice(0, 20_000);
+  const half2 = qs.slice(20_000);
+
+  // 半分で解き方を決める。出やすさ：正解になった回数の多い形。外周：長い形か短い形か、どちらが当たるか
+  const hits = new Map();
+  for (const q of half1) hits.set(keyJ(q.options[q.answer].cells), (hits.get(keyJ(q.options[q.answer].cells)) || 0) + 1);
+  const byFreq = (q) => {
+    let best = 0;
+    q.options.forEach((o, k) => {
+      if ((hits.get(keyJ(o.cells)) || 0) > (hits.get(keyJ(q.options[best].cells)) || 0)) best = k;
+    });
+    return best;
+  };
+  const byPerim = (sign) => (q) => {
+    let best = 0;
+    q.options.forEach((o, k) => {
+      if (sign * (perimeter(o.cells) - perimeter(q.options[best].cells)) > 0) best = k;
+    });
+    return best;
+  };
+  const acc = (pick, set) => set.filter((q) => pick(q) === q.answer).length / set.length;
+  const perimSign = acc(byPerim(1), half1) >= acc(byPerim(-1), half1) ? 1 : -1;
+
+  const freqAcc = acc(byFreq, half2);
+  const perimAcc = acc(byPerim(perimSign), half2);
+  assert.ok(freqAcc <= 0.3, `出やすさで選ぶ: ${freqAcc}`);
+  assert.ok(perimAcc <= 0.3, `外周で選ぶ: ${perimAcc}`);
+
+  // 片 1 つだけを見て、その片を含む選択肢から選ぶ（含むものが複数なら等しく当たる）
+  const oneAcc = (q, k) => {
+    const hit = q.options.map((o, j) => (contains(o.cells, q.pieces[k]) ? j : -1)).filter((j) => j >= 0);
+    return hit.includes(q.answer) ? 1 / hit.length : 0;
+  };
+  const pieceAcc = qs.reduce((s, q) => s + (oneAcc(q, 0) + oneAcc(q, 1)) / 2, 0) / qs.length;
+  assert.ok(pieceAcc <= 0.4, `片1つで選ぶ: ${pieceAcc}`);
+});
+
+test("解き直し：組み合わせは、同じ型の別の問題になり、型の名前は S:join の 1 つ", () => {
+  seed(13);
+  for (let i = 0; i < 200; i++) {
+    const q = genSJoin();
+    const again = makeReview({ type: q.type, sig: q.sig, hard: false });
+    assert.equal(again.type, "S:join");
+    assert.notEqual(again.sig, q.sig);
+    assert.equal(again.options.filter((o) => o.ok).length, 1);
+  }
+});

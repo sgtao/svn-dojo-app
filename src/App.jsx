@@ -30,7 +30,7 @@ const GUARD_MS = 350;
    実装は src/storage.js（localStorage）を参照。
    バックエンド化する場合も storage.js だけ差し替えればよい。 */
 
-function PolySVG({ cells, size = 88, stroke = INK }) {
+function PolySVG({ cells, size = 88, stroke = INK, fill = "#EDF1F7" }) {
   const c = norm(cells);
   const maxX = Math.max(...c.map((p) => p[0])) + 1;
   const maxY = Math.max(...c.map((p) => p[1])) + 1;
@@ -47,7 +47,7 @@ function PolySVG({ cells, size = 88, stroke = INK }) {
           y={oy + y * cell}
           width={cell}
           height={cell}
-          fill="#EDF1F7"
+          fill={fill}
           stroke={stroke}
           strokeWidth="1.6"
         />
@@ -90,6 +90,33 @@ function BlocksSVG({ heights, size = 190 }) {
 
 
 /* 照合の原本と写し。mark を渡すと、違う欄に色を付ける */
+/* 検査S（組み合わせ）：2 つの片を色と文字（A・B）で分けて出す。色だけに頼らない */
+function PartsSVG({ parts, size = 130 }) {
+  const all = parts.flat();
+  const maxX = Math.max(...all.map((p) => p[0])) + 1;
+  const maxY = Math.max(...all.map((p) => p[1])) + 1;
+  const span = Math.max(maxX, maxY, 4);
+  const cell = Math.floor((size - 8) / span);
+  const ox = (size - maxX * cell) / 2;
+  const oy = (size - maxY * cell) / 2;
+  const fills = ["#DCE8F7", "#F7DDD8"];
+  const names = ["A", "B"];
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="2つの片の置き方">
+      {parts.map((piece, k) =>
+        piece.map(([x, y], i) => (
+          <g key={`${k}-${i}`}>
+            <rect x={ox + x * cell} y={oy + y * cell} width={cell} height={cell}
+              fill={fills[k]} stroke={INK} strokeWidth="2.6" />
+            <text x={ox + x * cell + cell / 2} y={oy + y * cell + cell / 2} textAnchor="middle"
+              dominantBaseline="central" fontSize={Math.max(10, cell * 0.4)} fill={INK}>{names[k]}</text>
+          </g>
+        ))
+      )}
+    </svg>
+  );
+}
+
 function Sheets({ rows, mark = -1 }) {
   const cell = { padding: "6px 4px", borderTop: `1px solid ${RULE}`, textAlign: "right", whiteSpace: "nowrap" };
   return (
@@ -174,6 +201,14 @@ function Question({ q, mark, onAnswer }) {
           </div>
         )}
 
+        {q.kind === "S" && q.sub === "join" && (
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10, marginTop: 12 }}>
+            <PolySVG cells={q.pieces[0]} size={90} />
+            <span className="mono" style={{ fontSize: 22, fontWeight: 700 }}>＋</span>
+            <PolySVG cells={q.pieces[1]} size={90} />
+          </div>
+        )}
+
         {q.kind === "S" && q.sub === "blocks" && (
           <div style={{ display: "flex", justifyContent: "center", marginTop: 4 }}>
             <BlocksSVG heights={q.heights} />
@@ -184,7 +219,7 @@ function Question({ q, mark, onAnswer }) {
       </div>
 
       {/* 選択肢 */}
-      {q.kind === "S" && q.sub === "rotate" ? (
+      {q.options ? (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           {q.options.map((o, i) => (
             <button key={i} className="choice" aria-label={`選択肢${i + 1}`} onClick={() => onAnswer(i)} onKeyDown={noRepeat} style={{
@@ -219,7 +254,7 @@ function Question({ q, mark, onAnswer }) {
 function MissList({ misses }) {
   if (misses.length === 0) return null;
   const answer = (q, i) =>
-    q.sub === "rotate" ? (
+    q.options ? (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
         {MARKS[i]}
         <PolySVG cells={q.options[i].cells} size={64} />
@@ -238,6 +273,7 @@ function MissList({ misses }) {
           }}>
             <div style={{ fontWeight: 600 }}>{q.text}</div>
             {q.sub === "rotate" && <PolySVG cells={q.target} size={80} />}
+            {q.sub === "join" && <PartsSVG parts={q.parts} size={120} />}
             {q.sub === "blocks" && <BlocksSVG heights={q.heights} />}
             {q.kind === "C" && <Sheets rows={q.rows} mark={q.answer} />}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 18, marginTop: 6, alignItems: "center" }}>
@@ -269,7 +305,7 @@ const plainButton = {
    メインコンポーネント
    ============================================================ */
 const MODES = {
-  S: { label: "空間判断", desc: "図形の回転・積み木" },
+  S: { label: "空間判断", desc: "図形の回転・積み木・組み合わせ" },
   V: { label: "言語", desc: "類義語・反対語" },
   N: { label: "数理", desc: "四則演算スピード" },
   D: { label: "数字の違和感", desc: "数字は合っている？おかしい？" },
