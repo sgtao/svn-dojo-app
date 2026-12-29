@@ -1,6 +1,9 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { seams } from "../src/lib/cells.js";
 import { loadData } from "../src/storage.js";
 import { recordMiss, dueToday } from "../src/lib/review.js";
 import { applyDrill } from "../src/lib/session.js";
@@ -247,4 +250,30 @@ test("解き直し：組み合わせは、同じ型の別の問題になり、�
     assert.notEqual(again.sig, q.sig);
     assert.equal(again.options.filter((o) => o.ok).length, 1);
   }
+});
+
+// ---- M4 の見直しで足した検査 ----
+test("見本の生成スクリプトは、指示なしに実行しても見本を書き換えない", () => {
+  const file = new URL("./fixtures/v040-questions.json", import.meta.url);
+  const before = statSync(file).mtimeMs;
+  execFileSync(process.execPath, [fileURLToPath(new URL("./fixtures/make-v040.mjs", import.meta.url))]);
+  assert.equal(statSync(file).mtimeMs, before);
+});
+
+test("日付をまたいだ誤答は、版0.4.0と同じく、答えた日を基準に予定する", () => {
+  const data = { history: {} };
+  const got = applyDrill(data, {
+    mode: "N", day: "2027-01-11", points: 1,
+    misses: [{ q: q1, chosen: 0, day: "2027-01-10" }],
+  });
+  assert.equal(got.reviews.items["N:+"].due, "2027-01-13");
+  assert.equal(got.reviews.items["N:+"].since, "2027-01-10");
+});
+
+test("結果の図は、2つの片の境目の辺だけを返す", () => {
+  // 縦 2 マスの片を横に 2 つ並べる。境目は x=1 の縦の辺 2 本
+  const parts = [[[0, 0], [0, 1]], [[1, 0], [1, 1]]];
+  assert.deepEqual(seams(parts).sort(), [[1, 0, 1, 1], [1, 1, 1, 2]]);
+  // 上下に接する場合は横の辺
+  assert.deepEqual(seams([[[0, 0]], [[0, 1]]]), [[0, 1, 1, 1]]);
 });

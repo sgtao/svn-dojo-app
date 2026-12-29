@@ -13,3 +13,18 @@ export const rotN = (cells, n) => {
   return c;
 };
 export const keyOf = (cells) => norm(cells).map((c) => c.join(",")).join(";");
+
+/* 違う片のマスが接する辺を [x1, y1, x2, y2]（マスの単位）で返す。結果の図で境目を太く描く */
+export const seams = (parts) => {
+  const owner = new Map(parts.flatMap((piece, k) => piece.map(([x, y]) => [`${x},${y}`, k])));
+  const out = [];
+  parts.forEach((piece, k) => {
+    for (const [x, y] of piece) {
+      const right = owner.get(`${x + 1},${y}`);
+      const below = owner.get(`${x},${y + 1}`);
+      if (right !== undefined && right !== k) out.push([x + 1, y, x + 1, y + 1]);
+      if (below !== undefined && below !== k) out.push([x, y + 1, x + 1, y + 1]);
+    }
+  });
+  return out; // 右と下だけを見るので、同じ辺は 1 回しか出ない
+};

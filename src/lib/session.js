@@ -9,7 +9,8 @@ export function applyDrill(data, { mode, day, points, misses }) {
     history: { ...data.history, [day]: { ...rec, [mode]: Math.max(rec[mode] || 0, points) } },
   };
   if (misses.length > 0) {
-    next.reviews = misses.reduce((r, m) => recordMiss(r, m.q, day), data.reviews);
+    // 版 0.4.0 と同じく、予定は答えた日が基準（日付をまたいだとき用）
+    next.reviews = misses.reduce((r, m) => recordMiss(r, m.q, m.day ?? day), data.reviews);
   }
   return next;
 }

@@ -45,8 +45,9 @@ export function build() {
   return out;
 }
 
-// 直接実行したときだけ、fixture を書く（テストから import されても何もしない）
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// --write を付けて直接実行したときだけ、fixture を書く。
+// node --test はこのファイルも直接実行するので、指示なしでは書かない（書くと検査が空振りする）
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv.includes("--write")) {
   const { writeFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
   const path = fileURLToPath(new URL("./v040-questions.json", import.meta.url));

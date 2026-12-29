@@ -7,6 +7,7 @@ import { genD } from "./lib/discrepancy.js";
 import { genC } from "./lib/match.js";
 import { pointsOf } from "./lib/score.js";
 import { applyDrill } from "./lib/session.js";
+import { seams } from "./lib/cells.js";
 
 /* ============================================================
    SVN 適性ドリル道場
@@ -89,8 +90,7 @@ function BlocksSVG({ heights, size = 190 }) {
 }
 
 
-/* 照合の原本と写し。mark を渡すと、違う欄に色を付ける */
-/* 検査S（組み合わせ）：2 つの片を色と文字（A・B）で分けて出す。色だけに頼らない */
+/* 検査S（組み合わせ）：2 つの片を色と文字（A・B）、太い境目の線で分けて出す。色だけに頼らない */
 function PartsSVG({ parts, size = 130 }) {
   const all = parts.flat();
   const maxX = Math.max(...all.map((p) => p[0])) + 1;
@@ -107,16 +107,21 @@ function PartsSVG({ parts, size = 130 }) {
         piece.map(([x, y], i) => (
           <g key={`${k}-${i}`}>
             <rect x={ox + x * cell} y={oy + y * cell} width={cell} height={cell}
-              fill={fills[k]} stroke={INK} strokeWidth="2.6" />
+              fill={fills[k]} stroke={INK} strokeWidth="1.2" />
             <text x={ox + x * cell + cell / 2} y={oy + y * cell + cell / 2} textAnchor="middle"
               dominantBaseline="central" fontSize={Math.max(10, cell * 0.4)} fill={INK}>{names[k]}</text>
           </g>
         ))
       )}
+      {seams(parts).map(([x1, y1, x2, y2]) => (
+        <line key={`${x1},${y1},${x2},${y2}`} x1={ox + x1 * cell} y1={oy + y1 * cell}
+          x2={ox + x2 * cell} y2={oy + y2 * cell} stroke={INK} strokeWidth="5" strokeLinecap="round" />
+      ))}
     </svg>
   );
 }
 
+/* 照合の原本と写し。mark を渡すと、違う欄に色を付ける */
 function Sheets({ rows, mark = -1 }) {
   const cell = { padding: "6px 4px", borderTop: `1px solid ${RULE}`, textAlign: "right", whiteSpace: "nowrap" };
   return (
@@ -440,7 +445,7 @@ export default function App() {
   const grade = (question, i, next) => {
     const ok = i === question.answer;
     setMark(ok ? "ok" : "ng");
-    if (!ok) setMisses((m) => [...m, { q: question, chosen: i }]);
+    if (!ok) setMisses((m) => [...m, { q: question, chosen: i, day: dayKey() }]);
     nextRef.current = setTimeout(() => {
       setMark(null);
       lock.current = false;
