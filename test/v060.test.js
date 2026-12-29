@@ -46,8 +46,8 @@ test("要約：字数の数え方と送信の条件", () => {
 });
 
 test("要約：出す順は、累計の回答数を件数で割った余り", () => {
-  assert.equal(pickItem({ history: {} }), SUMMARY_BANK[0]);
-  const h = { history: { "2026-12-29": { Y: 1 } } };
+  assert.equal(pickItem({}), SUMMARY_BANK[0]);
+  const h = { "2026-12-29": { Y: 1 } };
   assert.equal(pickItem(h), SUMMARY_BANK[1 % SUMMARY_BANK.length]);
 });
 
