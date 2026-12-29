@@ -19,6 +19,27 @@ export const shuffle = (arr) => {
 /* ============================================================
    検査N：数理（計算スピード）
    ============================================================ */
+/* 足し算で、1 の位が正解と同じ誤答を混ぜる割合。one は 1 つだけ、all は 4 つとも同じ */
+const PLUS_MIX = { one: 0.2, all: 0.1 };
+
+/* 足し算の選択肢。1 の位だけの計算でいつも当たるのを防ぐ */
+function plusChoices(ans, hard) {
+  const set = new Set([ans]);
+  const u = Math.random();
+  if (u < PLUS_MIX.all) {
+    // 10 刻みで並べる。正解の順位は等しい割合にし、0 以下は出さない
+    const below = rnd(Math.min(4, Math.ceil(ans / 10)));
+    for (let i = 0; i < 4; i++) set.add(ans + 10 * (i - below));
+    return set;
+  }
+  if (u < PLUS_MIX.all + PLUS_MIX.one) set.add(ans + (rnd(2) ? 1 : -1) * 10 * (1 + rnd(2)));
+  while (set.size < 4) {
+    const d = ans + (rnd(2) ? 1 : -1) * (1 + rnd(hard ? 12 : 8));
+    if (d > 0 && (d - ans) % 10 !== 0) set.add(d);
+  }
+  return set;
+}
+
 export function genN(idx, fixedOp) {
   const hard = idx >= 8;
   const op = fixedOp ?? pick(hard ? ["+", "-", "×", "÷"] : ["+", "-", "×"]);
@@ -40,7 +61,7 @@ export function genN(idx, fixedOp) {
     ans = 4 + rnd(12);
     a = b * ans;
   }
-  const set = new Set([ans]);
+  const set = op === "+" ? plusChoices(ans, hard) : new Set([ans]);
   while (set.size < 4) {
     const d = ans + (rnd(2) ? 1 : -1) * (1 + rnd(hard ? 12 : 8));
     if (d > 0) set.add(d);
