@@ -1,24 +1,39 @@
 /* 出題の処理。画面を持たないので、テストから直接呼べる */
 import { V_BANK } from "../data/words.js";
-import { rnd } from "./random.js";
+import { rnd, shuffle } from "./random.js";
+import { norm, rotN, keyOf } from "./cells.js";
+import { genSJoin } from "./join.js";
 import { genD, D_TYPES } from "./discrepancy.js";
 import { genC, C_FIELDS } from "./match.js";
 
 /* ---------- 共通ユーティリティ ---------- */
-export { rnd };
+export { rnd, shuffle, norm, rotN, keyOf, genSJoin };
 const pick = (arr) => arr[rnd(arr.length)];
-export const shuffle = (arr) => {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = rnd(i + 1);
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-};
 
 /* ============================================================
    検査N：数理（計算スピード）
    ============================================================ */
+/* 足し算で、1 の位が正解と同じ誤答を混ぜる割合。one は 1 つだけ、all は 4 つとも同じ */
+const PLUS_MIX = { one: 0.2, all: 0.1 };
+
+/* 足し算の選択肢。1 の位だけの計算でいつも当たるのを防ぐ */
+function plusChoices(ans, hard) {
+  const set = new Set([ans]);
+  const u = Math.random();
+  if (u < PLUS_MIX.all) {
+    // 10 刻みで並べる。正解の順位は等しい割合にし、0 以下は出さない
+    const below = rnd(Math.min(4, Math.ceil(ans / 10)));
+    for (let i = 0; i < 4; i++) set.add(ans + 10 * (i - below));
+    return set;
+  }
+  if (u < PLUS_MIX.all + PLUS_MIX.one) set.add(ans + (rnd(2) ? 1 : -1) * 10 * (1 + rnd(2)));
+  while (set.size < 4) {
+    const d = ans + (rnd(2) ? 1 : -1) * (1 + rnd(hard ? 12 : 8));
+    if (d > 0 && (d - ans) % 10 !== 0) set.add(d);
+  }
+  return set;
+}
+
 export function genN(idx, fixedOp) {
   const hard = idx >= 8;
   const op = fixedOp ?? pick(hard ? ["+", "-", "×", "÷"] : ["+", "-", "×"]);
@@ -40,7 +55,7 @@ export function genN(idx, fixedOp) {
     ans = 4 + rnd(12);
     a = b * ans;
   }
-  const set = new Set([ans]);
+  const set = op === "+" ? plusChoices(ans, hard) : new Set([ans]);
   while (set.size < 4) {
     const d = ans + (rnd(2) ? 1 : -1) * (1 + rnd(hard ? 12 : 8));
     if (d > 0) set.add(d);
@@ -103,21 +118,7 @@ export const SHAPES = [
   [[0, 0], [0, 1], [1, 1], [2, 0], [2, 1], [2, 2]], // コの字に尾
   [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [3, 2]], // 長いかぎ
 ];
-export const norm = (cells) => {
-  const mx = Math.min(...cells.map((c) => c[0]));
-  const my = Math.min(...cells.map((c) => c[1]));
-  return cells
-    .map(([x, y]) => [x - mx, y - my])
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-};
-const rot90 = (cells) => norm(cells.map(([x, y]) => [y, -x]));
 const mirror = (cells) => norm(cells.map(([x, y]) => [-x, y]));
-export const rotN = (cells, n) => {
-  let c = norm(cells);
-  for (let i = 0; i < n; i++) c = rot90(c);
-  return c;
-};
-export const keyOf = (cells) => norm(cells).map((c) => c.join(",")).join(";");
 
 
 export function genSRotate(shape = rnd(SHAPES.length)) {
@@ -195,7 +196,7 @@ export function genSBlocks() {
 }
 
 export function genS() {
-  return rnd(2) ? genSRotate() : genSBlocks();
+  return [genSRotate, genSBlocks, genSJoin][rnd(3)]();
 }
 
 /* 解き直しの問題。言語は同じ語で選択肢の順を変え、図形と計算は同じ型の別の問題にする */
@@ -211,6 +212,7 @@ export function makeReview({ type, sig, hard }) {
   else if (kind === "C" && C_FIELDS.includes(name)) make = () => genC(hard ? 8 : 0, name);
   else if (type === "S:blocks") make = genSBlocks;
   else if (kind === "S" && name === "rotate" && SHAPES[shape]) make = () => genSRotate(Number(shape));
+  else if (type === "S:join") make = genSJoin;
   else return null;
   let q = make();
   while (q.sig === sig) q = make();

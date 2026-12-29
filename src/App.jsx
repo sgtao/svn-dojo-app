@@ -2,10 +2,12 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { loadData, saveData } from "./storage.js";
 import { genN, genV, genS, makeVQueue, makeReview, norm } from "./lib/questions.js";
 import { dayKey, streakOf, last14Of } from "./lib/history.js";
-import { recordMiss, recordReview, dueToday } from "./lib/review.js";
+import { recordReview, dueToday } from "./lib/review.js";
 import { genD } from "./lib/discrepancy.js";
 import { genC } from "./lib/match.js";
 import { pointsOf } from "./lib/score.js";
+import { applyDrill } from "./lib/session.js";
+import { seams } from "./lib/cells.js";
 
 /* ============================================================
    SVN 適性ドリル道場
@@ -29,7 +31,7 @@ const GUARD_MS = 350;
    実装は src/storage.js（localStorage）を参照。
    バックエンド化する場合も storage.js だけ差し替えればよい。 */
 
-function PolySVG({ cells, size = 88, stroke = INK }) {
+function PolySVG({ cells, size = 88, stroke = INK, fill = "#EDF1F7" }) {
   const c = norm(cells);
   const maxX = Math.max(...c.map((p) => p[0])) + 1;
   const maxY = Math.max(...c.map((p) => p[1])) + 1;
@@ -46,7 +48,7 @@ function PolySVG({ cells, size = 88, stroke = INK }) {
           y={oy + y * cell}
           width={cell}
           height={cell}
-          fill="#EDF1F7"
+          fill={fill}
           stroke={stroke}
           strokeWidth="1.6"
         />
@@ -87,6 +89,37 @@ function BlocksSVG({ heights, size = 190 }) {
   );
 }
 
+
+/* 検査S（組み合わせ）：2 つの片を色と文字（A・B）、太い境目の線で分けて出す。色だけに頼らない */
+function PartsSVG({ parts, size = 130 }) {
+  const all = parts.flat();
+  const maxX = Math.max(...all.map((p) => p[0])) + 1;
+  const maxY = Math.max(...all.map((p) => p[1])) + 1;
+  const span = Math.max(maxX, maxY, 4);
+  const cell = Math.floor((size - 8) / span);
+  const ox = (size - maxX * cell) / 2;
+  const oy = (size - maxY * cell) / 2;
+  const fills = ["#DCE8F7", "#F7DDD8"];
+  const names = ["A", "B"];
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="2つの片の置き方">
+      {parts.map((piece, k) =>
+        piece.map(([x, y], i) => (
+          <g key={`${k}-${i}`}>
+            <rect x={ox + x * cell} y={oy + y * cell} width={cell} height={cell}
+              fill={fills[k]} stroke={INK} strokeWidth="1.2" />
+            <text x={ox + x * cell + cell / 2} y={oy + y * cell + cell / 2} textAnchor="middle"
+              dominantBaseline="central" fontSize={Math.max(10, cell * 0.4)} fill={INK}>{names[k]}</text>
+          </g>
+        ))
+      )}
+      {seams(parts).map(([x1, y1, x2, y2]) => (
+        <line key={`${x1},${y1},${x2},${y2}`} x1={ox + x1 * cell} y1={oy + y1 * cell}
+          x2={ox + x2 * cell} y2={oy + y2 * cell} stroke={INK} strokeWidth="5" strokeLinecap="round" />
+      ))}
+    </svg>
+  );
+}
 
 /* 照合の原本と写し。mark を渡すと、違う欄に色を付ける */
 function Sheets({ rows, mark = -1 }) {
@@ -173,6 +206,14 @@ function Question({ q, mark, onAnswer }) {
           </div>
         )}
 
+        {q.kind === "S" && q.sub === "join" && (
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10, marginTop: 12 }}>
+            <PolySVG cells={q.pieces[0]} size={90} />
+            <span className="mono" style={{ fontSize: 22, fontWeight: 700 }}>＋</span>
+            <PolySVG cells={q.pieces[1]} size={90} />
+          </div>
+        )}
+
         {q.kind === "S" && q.sub === "blocks" && (
           <div style={{ display: "flex", justifyContent: "center", marginTop: 4 }}>
             <BlocksSVG heights={q.heights} />
@@ -183,7 +224,7 @@ function Question({ q, mark, onAnswer }) {
       </div>
 
       {/* 選択肢 */}
-      {q.kind === "S" && q.sub === "rotate" ? (
+      {q.options ? (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           {q.options.map((o, i) => (
             <button key={i} className="choice" aria-label={`選択肢${i + 1}`} onClick={() => onAnswer(i)} onKeyDown={noRepeat} style={{
@@ -218,7 +259,7 @@ function Question({ q, mark, onAnswer }) {
 function MissList({ misses }) {
   if (misses.length === 0) return null;
   const answer = (q, i) =>
-    q.sub === "rotate" ? (
+    q.options ? (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
         {MARKS[i]}
         <PolySVG cells={q.options[i].cells} size={64} />
@@ -237,6 +278,7 @@ function MissList({ misses }) {
           }}>
             <div style={{ fontWeight: 600 }}>{q.text}</div>
             {q.sub === "rotate" && <PolySVG cells={q.target} size={80} />}
+            {q.sub === "join" && <PartsSVG parts={q.parts} size={120} />}
             {q.sub === "blocks" && <BlocksSVG heights={q.heights} />}
             {q.kind === "C" && <Sheets rows={q.rows} mark={q.answer} />}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 18, marginTop: 6, alignItems: "center" }}>
@@ -268,7 +310,7 @@ const plainButton = {
    メインコンポーネント
    ============================================================ */
 const MODES = {
-  S: { label: "空間判断", desc: "図形の回転・積み木" },
+  S: { label: "空間判断", desc: "図形の回転・積み木・組み合わせ" },
   V: { label: "言語", desc: "類義語・反対語" },
   N: { label: "数理", desc: "四則演算スピード" },
   D: { label: "数字の違和感", desc: "数字は合っている？おかしい？" },
@@ -357,19 +399,29 @@ export default function App() {
   const tally =
     mode === "D" ? `正答 ${score} − 誤答 ${answered - score}（点は 0 より下になりません）` : null;
 
+  // 60 秒を終えたとき。点と解き直しの予定を、1 回の保存でまとめて書く
   const finishDrill = async () => {
     clearTimeout(nextRef.current);
     setMark(null);
     const day = dayKey();
     const d = await loadData();
-    if (!d.history[day]) d.history[day] = {};
-    const prev = d.history[day][mode] || 0;
-    const best = Math.max(prev, points);
+    const prev = d.history[day]?.[mode] || 0;
     setIsNewBest(points > prev && prev > 0 ? true : prev === 0);
-    d.history[day][mode] = best;
-    await saveData(d);
-    setData({ ...d });
+    const next = applyDrill(d, { mode, day, points, misses });
+    await saveData(next);
+    setData(next);
     setScreen("result");
+  };
+
+  // 途中でやめる。点も解き直しの予定も残さない。時間切れの後と、切り替えの直後は効かせない
+  const quitDrill = () => {
+    if (screen !== "drill" || timeLeft === 0 || !settled()) return;
+    clearTimeout(nextRef.current);
+    clearInterval(timerRef.current);
+    setMark(null);
+    setMisses([]);
+    lock.current = false;
+    setScreen("home");
   };
 
   // 終了処理
@@ -393,7 +445,7 @@ export default function App() {
   const grade = (question, i, next) => {
     const ok = i === question.answer;
     setMark(ok ? "ok" : "ng");
-    if (!ok) setMisses((m) => [...m, { q: question, chosen: i }]);
+    if (!ok) setMisses((m) => [...m, { q: question, chosen: i, day: dayKey() }]);
     nextRef.current = setTimeout(() => {
       setMark(null);
       lock.current = false;
@@ -411,7 +463,6 @@ export default function App() {
       nextQuestion(mode, ni);
     });
     if (ok) setScore((s) => s + 1);
-    else updateReviews((r) => recordMiss(r, q, dayKey()));
     setAnswered((a) => a + 1);
   };
 
@@ -492,7 +543,7 @@ export default function App() {
         {screen === "home" && (
           <main>
             {dueCount > 0 && (
-              <button onClick={startReview} style={{
+              <button onClick={() => settled() && startReview()} style={{
                 display: "block", width: "100%", textAlign: "left",
                 background: "#FFFFFF", border: `2px solid ${RED}`, color: RED,
                 borderRadius: 6, padding: "14px 16px", marginBottom: 16,
@@ -517,7 +568,7 @@ export default function App() {
             {Object.entries(MODES).map(([k, m]) => (
               <button
                 key={k}
-                onClick={() => startDrill(k)}
+                onClick={() => settled() && startDrill(k)}
                 style={{
                   display: "flex", alignItems: "center", gap: 16,
                   width: "100%", textAlign: "left",
@@ -579,7 +630,17 @@ export default function App() {
         {screen === "drill" && q && (
           <main>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-              <span style={{ fontSize: 13, color: SUB }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 13, color: SUB }}>
+                <button
+                  onClick={quitDrill}
+                  aria-label="検査をやめてホームへ戻る（記録しない）"
+                  style={{
+                    background: "none", border: `1px solid ${SUB}`, borderRadius: 4,
+                    color: SUB, padding: "4px 8px", fontSize: 13, cursor: "pointer",
+                  }}
+                >
+                  ← やめる
+                </button>
                 検査{mode}｜第 <span className="mono">{qIdx + 1}</span> 問
               </span>
               <span className="mono" style={{
