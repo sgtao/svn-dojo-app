@@ -329,13 +329,17 @@ const plainButton = {
 /* ============================================================
    メインコンポーネント
    ============================================================ */
+const R_ON = false;
+const usableReview = (i) => (R_ON || !i.type.startsWith("R:")) && makeReview(i);
+
 const MODES = {
   S: { label: "空間判断", desc: "図形の回転・積み木・組み合わせ" },
   V: { label: "言語", desc: "類義語・反対語" },
   N: { label: "数理", desc: "四則演算スピード" },
   D: { label: "数字の違和感", desc: "数字は合っている？おかしい？" },
   C: { label: "照合", desc: "原本と写しの違いを探す" },
-  R: { label: "理由付け", desc: "回答と理由はつながっている？" },
+  /* 理由付けは問題が仮の版なので、画面から外している。true で戻す */
+  ...(R_ON && { R: { label: "理由付け", desc: "回答と理由はつながっている？" } }),
 };
 
 export default function App() {
@@ -502,7 +506,7 @@ export default function App() {
 
   /* ---------- 解き直し（時間制限なし。点には入れない） ---------- */
   const startReview = () => {
-    const list = dueToday(data.reviews, dayKey(), makeReview).map(makeReview);
+    const list = dueToday(data.reviews, dayKey(), usableReview).map(makeReview);
     if (list.length === 0) return;
     setReview({ list, i: 0, correct: 0 });
     setMisses([]);
@@ -528,7 +532,7 @@ export default function App() {
   const todayRec = data.history[day] || {};
   const streak = streakOf(data.history);
   const last14 = last14Of(data.history);
-  const dueCount = dueToday(data.reviews, day, makeReview).length;
+  const dueCount = dueToday(data.reviews, day, usableReview).length;
 
   /* ---------- 画面 ---------- */
   return (
@@ -592,7 +596,7 @@ export default function App() {
 
             <p style={{ fontSize: 13, color: SUB, margin: "0 0 16px", lineHeight: 1.7 }}>
               各60秒。正答数がそのまま得点になります。<br />
-              数字の違和感と理由付けは、正答数から誤答数を引きます。<br />
+              数字の違和感は、正答数から誤答数を引きます。<br />
               今日の記録：
               <span className="mono" style={{ marginLeft: 6 }}>
                 {Object.keys(MODES).map((k) => `${k} ${todayRec[k] ?? "–"}`).join(" ／ ")}
