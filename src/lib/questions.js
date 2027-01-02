@@ -5,6 +5,7 @@ import { norm, rotN, keyOf } from "./cells.js";
 import { genSJoin } from "./join.js";
 import { genD, D_TYPES } from "./discrepancy.js";
 import { genC, C_FIELDS } from "./match.js";
+import { genRType, R_TYPES } from "./reason.js";
 
 /* ---------- 共通ユーティリティ ---------- */
 export { rnd, shuffle, norm, rotN, keyOf, genSJoin };
@@ -210,6 +211,7 @@ export function makeReview({ type, sig, hard }) {
   if (kind === "N" && ["+", "-", "×", "÷"].includes(name)) make = () => genN(hard ? 8 : 0, name);
   else if (kind === "D" && D_TYPES.includes(name)) make = () => genD(hard ? 8 : 0, name);
   else if (kind === "C" && C_FIELDS.includes(name)) make = () => genC(hard ? 8 : 0, name);
+  else if (kind === "R" && R_TYPES.includes(name)) make = () => genRType(name);
   else if (type === "S:blocks") make = genSBlocks;
   else if (kind === "S" && name === "rotate" && SHAPES[shape]) make = () => genSRotate(Number(shape));
   else if (type === "S:join") make = genSJoin;
