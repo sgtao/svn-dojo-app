@@ -635,7 +635,7 @@ export default function App() {
             >
               <span style={{ flex: 1 }}>
                 <span style={{ display: "block", fontWeight: 700, fontSize: 16 }}>要約の練習</span>
-                <span style={{ display: "block", fontSize: 12, color: SUB, marginTop: 2 }}>例文を短くまとめる。時間制限と点はありません。</span>
+                <span style={{ display: "block", fontSize: 12, color: SUB, marginTop: 2 }}>原文を読んで、タイトルとサマリーを書く。時間制限と点はありません。</span>
               </span>
               <span style={{ fontSize: 12, color: SUB }}>
                 本日 <span className="mono" style={{ fontSize: 18, color: INK }}>{todayRec.Y ?? 0}</span> 問

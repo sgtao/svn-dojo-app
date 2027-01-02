@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { canSubmit, countChars, LIMITS } from "./lib/summary.js";
 
-/* 要約の練習。例文を読んで、タイトルかサマリーを書き、模範例で自己採点する。
+/* 要約の練習。原文を読んで、タイトルとサマリーを 1 つの画面で書き、例と見比べて自己採点する。
    何も保存しない。保存は親（App）が「終える」のときに行う */
 const INK = "#1C2B45";
 const SUB = "#5A6B85";
@@ -12,25 +12,30 @@ const primaryButton = {
   background: INK, color: "#fff", border: "none", borderRadius: 6,
   padding: "12px 22px", fontSize: 15, fontWeight: 700, cursor: "pointer",
 };
-const plainButton = {
-  background: "#fff", color: INK, border: `1.5px solid ${INK}`, borderRadius: 6,
-  padding: "12px 22px", fontSize: 15, fontWeight: 700, cursor: "pointer",
-};
 const card = {
   background: "#fff", border: `1.5px solid ${INK}`, borderRadius: 6,
   padding: "16px 18px", marginBottom: 14, boxShadow: "2px 2px 0 rgba(28,43,69,.12)",
 };
 const label = { fontSize: 12, color: SUB, letterSpacing: "0.1em", marginBottom: 4 };
-
-const KIND = {
-  title: { name: "タイトル", limit: LIMITS.title },
-  summary: { name: "サマリー", limit: LIMITS.summary },
+const heading = { ...label, color: INK, fontWeight: 700, fontSize: 14 };
+const inputStyle = {
+  width: "100%", boxSizing: "border-box", fontSize: 16, lineHeight: 1.6,
+  border: `1px solid ${RULE}`, borderRadius: 4, padding: 8, fontFamily: "inherit",
 };
 
+function Counter({ n, max }) {
+  const over = n > max;
+  return (
+    <div style={{ textAlign: "right", fontSize: 13, color: over ? RED : SUB, marginTop: 6 }}>
+      {n} ／ {max} 字{over ? "（超えています）" : ""}
+    </div>
+  );
+}
+
 export default function Summary({ item, onQuit, onDone }) {
-  const [step, setStep] = useState("pick"); // pick | write | model
-  const [kind, setKind] = useState(null);
-  const [text, setText] = useState("");
+  const [step, setStep] = useState("write"); // write | model
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
   const [checks, setChecks] = useState([false, false, false]);
   const [busy, setBusy] = useState(false);
 
@@ -47,68 +52,54 @@ export default function Summary({ item, onQuit, onDone }) {
     </button>
   );
 
-  const example = (
+  const source = (
     <div style={card}>
-      <div style={label}>例文</div>
+      <div style={label}>原文</div>
       <p style={{ margin: 0, fontSize: 15, lineHeight: 1.8 }}>{item.text}</p>
     </div>
   );
 
-  if (step === "pick") {
-    return (
-      <main>
-        {quit}
-        <p style={{ fontSize: 13, color: SUB, margin: "0 0 14px" }}>要約の練習｜どちらを書きますか？</p>
-        {example}
-        {["title", "summary"].map((k) => (
-          <button
-            key={k}
-            onClick={() => { setKind(k); setText(""); setStep("write"); }}
-            style={{ ...plainButton, display: "block", width: "100%", textAlign: "left", marginBottom: 10 }}
-          >
-            {KIND[k].name}（{KIND[k].limit} 字以内）
-          </button>
-        ))}
-      </main>
-    );
-  }
-
   if (step === "write") {
-    const n = countChars(text);
-    const over = n > KIND[kind].limit;
+    const ok = canSubmit("title", title) && canSubmit("summary", body);
     return (
       <main>
         {quit}
-        <p style={{ fontSize: 13, color: SUB, margin: "0 0 14px" }}>要約の練習｜{KIND[kind].name}を書く</p>
-        {example}
+        <p style={{ fontSize: 13, color: SUB, margin: "0 0 14px" }}>要約の練習｜タイトルとサマリーを書く</p>
+        {source}
         <div style={card}>
-          <label htmlFor="summary-input" style={label}>あなたの{KIND[kind].name}</label>
-          <textarea
-            id="summary-input"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            rows={3}
-            style={{
-              width: "100%", boxSizing: "border-box", fontSize: 16, lineHeight: 1.6,
-              border: `1px solid ${RULE}`, borderRadius: 4, padding: 8, fontFamily: "inherit",
-            }}
+          <label htmlFor="summary-title" style={label}>タイトル（{LIMITS.title}字以内）</label>
+          <input
+            id="summary-title"
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            style={inputStyle}
           />
-          <div style={{ textAlign: "right", fontSize: 13, color: over ? RED : SUB, marginTop: 6 }}>
-            {n} ／ {KIND[kind].limit} 字{over ? "（超えています）" : ""}
-          </div>
+          <Counter n={countChars(title)} max={LIMITS.title} />
+        </div>
+        <div style={card}>
+          <label htmlFor="summary-body" style={label}>サマリー（{LIMITS.summary}字以内）</label>
+          <textarea
+            id="summary-body"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            rows={3}
+            style={inputStyle}
+          />
+          <Counter n={countChars(body)} max={LIMITS.summary} />
         </div>
         <button
-          onClick={() => setStep("model")}
-          disabled={!canSubmit(kind, text)}
-          style={{ ...primaryButton, opacity: canSubmit(kind, text) ? 1 : 0.4, cursor: canSubmit(kind, text) ? "pointer" : "default" }}
+          onClick={() => { setStep("model"); window.scrollTo(0, 0); }}
+          disabled={!ok}
+          style={{ ...primaryButton, opacity: ok ? 1 : 0.4, cursor: ok ? "pointer" : "default" }}
         >
-          模範例を見る
+          例を見る
         </button>
       </main>
     );
   }
 
-  // model：模範例と確認項目で自己採点する
+  // model：例と確認項目で自己採点する
   const done = async () => {
     if (busy) return;
     setBusy(true);
@@ -117,16 +108,24 @@ export default function Summary({ item, onQuit, onDone }) {
   return (
     <main>
       {quit}
-      <p style={{ fontSize: 13, color: SUB, margin: "0 0 14px" }}>要約の練習｜模範例と見比べる</p>
-      {example}
+      <p style={{ fontSize: 13, color: SUB, margin: "0 0 14px" }}>要約の練習｜例と見比べる</p>
+      {source}
       <div style={card}>
-        <div style={label}>あなたの{KIND[kind].name}</div>
-        <p style={{ margin: "0 0 14px", fontSize: 15, lineHeight: 1.7 }}>{text.trim()}</p>
-        <div style={label}>模範例の{KIND[kind].name}</div>
-        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.7, fontWeight: 600 }}>{item[kind]}</p>
+        <div style={heading}>タイトル</div>
+        <div style={label}>あなた</div>
+        <p style={{ margin: "0 0 14px", fontSize: 15, lineHeight: 1.7 }}>{title.trim()}</p>
+        <div style={label}>例</div>
+        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.7, fontWeight: 700 }}>{item.title}</p>
       </div>
       <div style={card}>
-        <div style={label}>確認項目（自分の文に入っているものに印）</div>
+        <div style={heading}>サマリー</div>
+        <div style={label}>あなた</div>
+        <p style={{ margin: "0 0 14px", fontSize: 15, lineHeight: 1.7 }}>{body.trim()}</p>
+        <div style={label}>例</div>
+        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.7, fontWeight: 700 }}>{item.summary}</p>
+      </div>
+      <div style={card}>
+        <div style={label}>確認項目（自分のタイトルかサマリーに入っているものに印）</div>
         {item.check.map((c, i) => (
           <label key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 15, marginTop: 8 }}>
             <input
@@ -139,6 +138,18 @@ export default function Summary({ item, onQuit, onDone }) {
           </label>
         ))}
       </div>
+      <p style={{ fontSize: 12, color: SUB, margin: "0 0 6px" }}>例は 1 つの書き方です。同じでなくてもかまいません。</p>
+      <p style={{ fontSize: 12, color: SUB, margin: "0 0 14px", overflowWrap: "anywhere" }}>
+        出典：
+        <a
+          href={item.source.url}
+          target="_blank"
+          rel="noreferrer"
+          style={{ color: INK }}
+        >
+          {item.source.name}
+        </a>
+      </p>
       <button onClick={done} disabled={busy} style={primaryButton}>終える</button>
     </main>
   );
